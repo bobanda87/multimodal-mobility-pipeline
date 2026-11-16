@@ -155,7 +155,7 @@ Resources:
     Properties:
       Handler: entur.entur_siri_national_collect.lambda_handler
       Timeout: 120
-      MemorySize: 2048
+      MemorySize: 3008
       LoggingConfig:
         LogGroup: !Ref EnturSiriNationalLogGroup
       Policies:
