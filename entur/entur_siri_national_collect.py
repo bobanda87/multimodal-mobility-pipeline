@@ -45,9 +45,13 @@ REQUESTOR_ID = os.getenv("SIRI_REQUESTOR_ID", "b8a4f8d8-5d7e-4c3a-9a31-3d0a6f0f8
 MAX_SIZE = 4000
 # SIRI Lite GET allows 4 requests per minute. A pass that asks for more gets HTTP 429, the pass after it is refused
 # too, and two minutes without a request end the session, so the next pass starts again from the whole set (more than
-# 20,000 journeys on a weekday morning) and never gets past its first pages. Four pages per pass keep the rate inside
-# the limit; what is left is delivered by the next pass, which comes within a minute and keeps the session.
-MAX_PAGES = 4
+# 20,000 journeys on a weekday morning) and never gets past its first pages. So a pass sends at most
+# REQUESTS_PER_WINDOW requests in any WINDOW_S seconds: before the fifth page it waits until a minute has passed since
+# the first request of the pass, before the ninth until a minute after the fifth, and so on.
+REQUESTS_PER_WINDOW = 4
+WINDOW_S = 60
+MAX_PAGES = 5  # 5 x 4000 journeys is what 3008 MB holds (about 90 KB per journey while parsing); the rest goes to the next pass
+_now, _sleep = time.monotonic, time.sleep  # the tests replace these
 PASS_BUDGET_S = 90  # stop asking for pages after this long; the Lambda timeout is 120 s
 FULL_SNAPSHOT_JOURNEYS = 3000  # a pass with at least this many journeys is the whole set, not a delta
 
@@ -165,11 +169,21 @@ CALLS = CallStats()  # successful and failed calls, printed at the end of every 
 def fetch_pass(requestor_id: str = REQUESTOR_ID, errors: list | None = None):
     """All pages of one pass. Returns (journeys {key: (row, calls)}, pages, rows_seen, complete)."""
     journeys, pages, rows = {}, 0, 0
-    deadline = time.monotonic() + PASS_BUDGET_S
+    deadline = _now() + PASS_BUDGET_S
+    sent = []  # when each request of this pass was sent
     while pages < MAX_PAGES:
-        if pages and time.monotonic() > deadline:
+        if pages and _now() > deadline:
             print(f"siri national: out of time after {pages} page(s), keeping what was fetched")
             return journeys, pages, rows, False
+        if len(sent) >= REQUESTS_PER_WINDOW:
+            wait = sent[-REQUESTS_PER_WINDOW] + WINDOW_S - _now()
+            if wait > 0:
+                if _now() + wait > deadline:
+                    print(f"siri national: the rate limit leaves no time for page {pages + 1}, the next pass continues")
+                    return journeys, pages, rows, False
+                print(f"siri national: waiting {wait:.0f} s before page {pages + 1} (4 requests per minute)")
+                _sleep(wait)
+        sent.append(_now())
         started = time.time()
         try:
             response = requests.get(URL, params={"maxSize": MAX_SIZE, "requestorId": requestor_id},
