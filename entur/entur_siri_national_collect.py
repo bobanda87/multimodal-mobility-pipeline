@@ -42,7 +42,7 @@ URL = "https://api.entur.io/realtime/v1/rest/et"
 HEADERS = {"ET-Client-Name": "entur-multimodal-analytics"}
 # One value for every invocation: Entur keys the "what did I already send" session on it
 REQUESTOR_ID = os.getenv("SIRI_REQUESTOR_ID", "b8a4f8d8-5d7e-4c3a-9a31-3d0a6f0f8e10")
-MAX_SIZE = 2500
+MAX_SIZE = 4000
 # SIRI Lite GET allows 4 requests per minute. A pass that asks for more gets HTTP 429, the pass after it is refused
 # too, and two minutes without a request end the session, so the next pass starts again from the whole set (more than
 # 20,000 journeys on a weekday morning) and never gets past its first pages. Four pages per pass keep the rate inside
