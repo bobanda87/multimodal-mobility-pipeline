@@ -16,7 +16,7 @@ Leakage guards:
 Multimodal features (each group is switched on/off by the ablation in train.py):
   wx_*  Vegvesen weather at the nearest station (distance kept as wx_dist_km)
   bk_*  Oslo Bysykkel bikes and docks within 300 m of the stop
-  tt_*  Vegvesen measured travel time on the nearest monitored road segment within 150 m (ratio to free flow, trend)
+  tt_*  Vegvesen measured travel time on the nearest monitored road segment within 300 m (ratio to free flow, trend)
 
     PYTHONPATH=. python -m prediction.build_dataset --start 2026-11-15 --end 2026-11-16 --until 2026-11-15T10:00
 """
@@ -38,7 +38,7 @@ REFERENCE = Path(__file__).parent / "reference"
 HORIZONS_S = (300, 900, 1800)
 DELAY_RANGE_S = (-1800, 10800)  # recorded delays outside this are treated as data errors
 BIKE_RADIUS_M = 300
-TRAFFIC_RADIUS_M = 150
+TRAFFIC_RADIUS_M = 300
 TRAFFIC_MAX_AGE_S = 1800
 LOOKAHEAD_H = 3  # follow-up data a target needs: the stop's arrival is recorded some time after it happens
 WEATHER_MAX_AGE_S = 7200

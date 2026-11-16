@@ -12,7 +12,7 @@ Feature groups (ablation: each configuration is trained separately and tested on
   network    mode, operator, line, stop position
   weather    Vegvesen weather at the nearest station (+ distance)
   bikes      Oslo Bysykkel bikes/docks within 300 m of the stop
-  traffic    measured travel time (ratio to free flow, trend) of the nearest monitored road segment within 150 m
+  traffic    measured travel time (ratio to free flow, trend) of the nearest monitored road segment within 300 m
 The multimodal comparison is also reported on the rows that have bike data (Oslo), where all groups exist.
 """
 import argparse

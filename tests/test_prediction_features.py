@@ -101,7 +101,7 @@ assert r.bk_stations == 1 and r.bk_bikes == 3.0 and r.bk_docks == 12.0 and r.bk_
 
 # traffic: the road segment R1 is 55 m away (R2 is far); newest observation at or before t_pred, never a later one
 r = get(4, 300)  # t_pred = T0+1500: T0+1200 (120 s on a free flow of 100 s, increasing); T0+1600 is the future
-assert r.tt_ratio == 1.2 and r.tt_trend == 1 and r.tt_seconds == 120 and 0 < r.tt_dist_m < 150, (r.tt_ratio, r.tt_dist_m)
+assert r.tt_ratio == 1.2 and r.tt_trend == 1 and r.tt_seconds == 120 and 0 < r.tt_dist_m < 300, (r.tt_ratio, r.tt_dist_m)
 r = get(4, 1800)  # t_pred = T0: the only earlier observation is 3000 s old, past the 30 minute limit
 assert pd.isna(r.tt_ratio) and pd.isna(r.tt_trend)
 print("prediction feature tests passed")
