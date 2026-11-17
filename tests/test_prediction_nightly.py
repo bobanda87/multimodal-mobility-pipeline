@@ -52,7 +52,7 @@ def synthetic(days, rain_effect):
 fake = FakeS3()
 nightly.s3 = fake
 nightly.CONFIG = "siri+weather"
-nightly.MIN_TRAIN_DAYS, nightly.HOLDOUT_DAYS = 6, 2
+nightly.MIN_TRAIN_DAYS, nightly.HOLDOUT_DAYS = 1, 3
 state = {"days": []}
 nightly.build_missing_days = lambda work, now: []
 nightly.download_window = lambda work, now: state["days"]
@@ -61,11 +61,18 @@ train.load = lambda path: frame["df"]
 train.PARAMS.update(n_estimators=150, n_jobs=2)
 now = datetime(2027, 1, 20, 3, tzinfo=timezone.utc)
 
-# too few days: nothing trained, nothing written
-state["days"] = [f"2027-01-{d:02d}" for d in range(1, 5)]
-frame["df"] = synthetic(4, 150)
+# one day: nothing to test on, nothing trained, nothing written
+state["days"] = ["2027-01-01"]
+frame["df"] = synthetic(1, 150)
 r = nightly.run(now)
 assert r["status"].startswith("skipped") and not fake.objects
+
+# two days already train: one day to learn from, one to test on
+state["days"] = ["2027-01-01", "2027-01-02"]
+frame["df"] = synthetic(2, 150)
+r = nightly.run(now)
+assert r["train_days"] == ["2027-01-01"] and r["holdout_days"] == ["2027-01-02"] and r["promoted"], r
+fake.objects.clear()
 
 # first run: no champion, the challenger becomes champion
 state["days"] = [f"2027-01-{d:02d}" for d in range(1, 9)]

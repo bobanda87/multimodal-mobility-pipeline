@@ -39,7 +39,7 @@ Parameters:
     Default: 3
   MinTrainDays:
     Type: Number
-    Default: 7
+    Default: 1
 
 Resources:
   Cluster:

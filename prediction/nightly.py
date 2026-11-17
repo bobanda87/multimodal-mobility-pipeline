@@ -8,7 +8,10 @@ S3 layout (a new prefix, nothing the collectors or the API read):
   prediction/champion.json                              {"model_key", "trained_at", "config", "holdout_mae", ...}
 
 Settings (environment): FIRST_DAY (earliest day used, default 2026-11-15: before it the data is not complete or lacks columns),
-WINDOW_DAYS (default 35), HOLDOUT_DAYS (3), MIN_TRAIN_DAYS (7), CONFIG (siri+all).
+WINDOW_DAYS (default 35), HOLDOUT_DAYS (at most 3), MIN_TRAIN_DAYS (1), CONFIG (siri+all).
+It trains every night as soon as there are two complete days: the holdout is a third of the days, at least one and at most
+HOLDOUT_DAYS, so the first nights test on a single day. The report says how many days each side had ("train_days",
+"holdout_days"); a result on a few days is a smoke test of the pipeline, not a finding.
 A day is built only when it is complete: its last target needs three more hours of follow-up data.
 
     PYTHONPATH=. python -m prediction.nightly            # what the task runs
@@ -37,7 +40,7 @@ PREFIX = "prediction"
 FIRST_DAY = os.getenv("FIRST_DAY", "2026-11-15")
 WINDOW_DAYS = int(os.getenv("WINDOW_DAYS", "35"))
 HOLDOUT_DAYS = int(os.getenv("HOLDOUT_DAYS", "3"))
-MIN_TRAIN_DAYS = int(os.getenv("MIN_TRAIN_DAYS", "7"))
+MIN_TRAIN_DAYS = int(os.getenv("MIN_TRAIN_DAYS", "1"))
 CONFIG = os.getenv("CONFIG", "siri+all")
 s3 = boto3.client("s3", region_name=REGION)
 
@@ -117,18 +120,21 @@ def run(now: datetime | None = None) -> dict:
         built = build_missing_days(work, now)
         days = download_window(work, now)
         report = {"run_at": now.isoformat(), "built_days": built, "days": days, "config": CONFIG}
-        if len(days) < MIN_TRAIN_DAYS + HOLDOUT_DAYS:
-            report["status"] = f"skipped: {len(days)} days, need {MIN_TRAIN_DAYS + HOLDOUT_DAYS}"
+        n_hold = min(HOLDOUT_DAYS, max(1, len(days) // 3))
+        if len(days) < MIN_TRAIN_DAYS + 1:
+            report["status"] = f"skipped: {len(days)} days, need {MIN_TRAIN_DAYS + 1}"
             print(report["status"])
             emit({"Skipped": 1})
             return report
         df = train.load(str(work))
         df = df[df["exp_delay"].notna()].reset_index(drop=True)
         df["bk_bikes_delta"] = df["bk_bikes"] - df["bk_bikes_prev"]
-        holdout_days = days[-HOLDOUT_DAYS:]
+        holdout_days = days[-n_hold:]
         hold = df[df["local_date"].isin(holdout_days)].reset_index(drop=True)
         rest = df[~df["local_date"].isin(holdout_days)].reset_index(drop=True)
-        tr, va, _, _ = split_by_time(rest, fractions=(0.85, 0.15, 0.0))
+        # the 3 h embargo before the validation boundary would swallow the validation part of a short window
+        embargo = int(min(3 * 3600, 0.05 * (rest["aimed"].max() - rest["aimed"].min())))
+        tr, va, _, _ = split_by_time(rest, fractions=(0.85, 0.15, 0.0), embargo_s=embargo)
         model, pred, _ = train.fit_predict(rest.iloc[tr], rest.iloc[va], hold, train.CONFIGS[CONFIG])
         preds = {"entur": hold["exp_delay"].values.astype(float), "challenger": pred}
         meta, booster = champion()
@@ -136,6 +142,7 @@ def run(now: datetime | None = None) -> dict:
             preds["champion"] = predict_champion(booster, hold)
         overall = metrics.table(hold, preds).set_index("model")
         report.update({"train_rows": len(rest), "holdout_rows": len(hold), "holdout_days": holdout_days,
+                       "train_days": days[:-n_hold],
                        "mae": overall["mae"].to_dict()})
         by_h = metrics.table(hold, preds, ["horizon_s"])
         for _, r in by_h.iterrows():
@@ -150,7 +157,7 @@ def run(now: datetime | None = None) -> dict:
             key = f"{PREFIX}/models/{stamp}/model.txt"
             s3.put_object(Bucket=BUCKET, Key=key, Body=model.booster_.model_to_string().encode())
             s3.put_object(Bucket=BUCKET, Key=f"{PREFIX}/champion.json", Body=json.dumps({
-                "model_key": key, "trained_at": now.isoformat(), "config": CONFIG, "train_days": days[:-HOLDOUT_DAYS],
+                "model_key": key, "trained_at": now.isoformat(), "config": CONFIG, "train_days": days[:-n_hold],
                 "holdout_mae": report["mae"]["challenger"], "entur_mae": report["mae"]["entur"]}).encode())
         s3.put_object(Bucket=BUCKET, Key=f"{PREFIX}/models/{stamp}/report.json", Body=json.dumps(report, indent=2).encode())
         emit({"Promoted": int(promote), "TrainRows": len(rest),

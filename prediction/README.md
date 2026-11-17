@@ -52,7 +52,7 @@ Every night at 04:00 (Europe/Oslo) a Fargate task builds the feature tables of t
 model in use (the champion) on those 3 days, and promotes the challenger only if the paired trip-level bootstrap puts
 it clearly below the champion's error. Reports go to `prediction/models/<stamp>/report.json`, the champion is named in
 `prediction/champion.json`, metrics go to CloudWatch (namespace `Prediction`: Mae per model and horizon, Promoted,
-GainVsEntur). With fewer than 10 complete days it only logs that it skipped. The task role can write only below `prediction/`.
+GainVsEntur). It trains every night as soon as there are two complete days (the holdout is a third of the days, at most 3, at least 1); with fewer it only logs that it skipped. A result on the first few days only shows that the pipeline works. The task role can write only below `prediction/`.
 
 Cost estimate (not measured): 4 vCPU and 16 GB for about 20 minutes a night is on the order of 0.1 USD a day.
 EC2 is not needed; ECR only stores the image.
@@ -78,6 +78,6 @@ The task writes to CloudWatch Logs, group `/ecs/phd-prediction` (90 days), strea
 
 Reasons a task fails without any log line (image cannot be pulled, out of memory, no capacity) are only in
 `stoppedReason` of `describe-tasks` (`OutOfMemoryError: Container killed due to memory usage` means a larger `Memory`).
-Lines that are not errors: `skipped: N days, need M` (too little data yet) and the JSON report at the end of a run.
+Lines that are not errors: `skipped: N days, need M` (fewer than two complete days) and the JSON report at the end of a run.
 Metrics (console: CloudWatch -> All metrics -> `Prediction`): `Failed`, `Skipped`, `Promoted`, `TrainRows`, `GainVsEntur`,
 and `Mae` per `Model` and `Horizon`. Where the other logs are read: `monitor/README.md`.
