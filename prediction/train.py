@@ -48,11 +48,23 @@ PARAMS = dict(objective="l1", learning_rate=0.05, n_estimators=2000, num_leaves=
               random_state=0)
 
 
-def load(data_dir: str) -> pd.DataFrame:
+def load(data_dir: str, caps: list[tuple[list[str], int]] | None = None) -> pd.DataFrame:
+    """All features_*.parquet of data_dir. caps = [(days, max_rows)]: a group of days that has more rows than max_rows
+    keeps a share of its trips (chosen by a hash of the trip, so a kept trip is whole), so that the table fits in memory."""
     files = sorted(Path(data_dir).glob("features_*.parquet"))
     if not files:
         raise SystemExit(f"no features_*.parquet in {data_dir}; run prediction.build_dataset first")
-    df = duckdb.sql("SELECT * FROM read_parquet([" + ",".join(f"'{f}'" for f in files) + "], union_by_name=true)").df()
+    percent = {}
+    for days, max_rows in caps or []:
+        group = [f for f in files if f.stem.removeprefix("features_") in days]
+        total = sum(duckdb.sql(f"SELECT count(*) FROM read_parquet('{f}')").fetchall()[0][0] for f in group)
+        for f in group:
+            percent[f] = max(1, min(100, int(100 * max_rows / max(total, 1))))
+    parts = []
+    for f in files:
+        where = f" WHERE hash(trip_id) % 100 < {percent[f]}" if percent.get(f, 100) < 100 else ""
+        parts.append(duckdb.sql(f"SELECT * FROM read_parquet('{f}'){where}").df())
+    df = pd.concat(parts, ignore_index=True) if len(parts) > 1 else parts[0]
     return df.sort_values("aimed").reset_index(drop=True)
 
 

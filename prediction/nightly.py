@@ -42,6 +42,8 @@ WINDOW_DAYS = int(os.getenv("WINDOW_DAYS", "35"))
 HOLDOUT_DAYS = int(os.getenv("HOLDOUT_DAYS", "3"))
 MIN_TRAIN_DAYS = int(os.getenv("MIN_TRAIN_DAYS", "1"))
 CONFIG = os.getenv("CONFIG", "siri+all")
+MAX_TRAIN_ROWS = int(os.getenv("MAX_TRAIN_ROWS", "4000000"))  # a longer window is thinned by whole trips, so memory does not grow with it
+MAX_HOLD_ROWS = int(os.getenv("MAX_HOLD_ROWS", "3000000"))
 s3 = boto3.client("s3", region_name=REGION)
 
 
@@ -126,10 +128,10 @@ def run(now: datetime | None = None) -> dict:
             print(report["status"])
             emit({"Skipped": 1})
             return report
-        df = train.load(str(work))
+        holdout_days = days[-n_hold:]
+        df = train.load(str(work), [(days[:-n_hold], MAX_TRAIN_ROWS), (holdout_days, MAX_HOLD_ROWS)])
         df = df[df["exp_delay"].notna()].reset_index(drop=True)
         df["bk_bikes_delta"] = df["bk_bikes"] - df["bk_bikes_prev"]
-        holdout_days = days[-n_hold:]
         hold = df[df["local_date"].isin(holdout_days)].reset_index(drop=True)
         rest = df[~df["local_date"].isin(holdout_days)].reset_index(drop=True)
         # the 3 h embargo before the validation boundary would swallow the validation part of a short window

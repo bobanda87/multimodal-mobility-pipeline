@@ -57,7 +57,7 @@ state = {"days": []}
 nightly.build_missing_days = lambda work, now: []
 nightly.download_window = lambda work, now: state["days"]
 frame = {}
-train.load = lambda path: frame["df"]
+train.load = lambda path, caps=None: frame["df"]
 train.PARAMS.update(n_estimators=150, n_jobs=2)
 now = datetime(2027, 1, 20, 3, tzinfo=timezone.utc)
 
