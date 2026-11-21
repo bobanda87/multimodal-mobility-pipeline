@@ -33,6 +33,19 @@ stops already passed are dropped, bikes use the last completed 5 minute bin and 
 * Metrics: MAE, RMSE, median, p90, share within 60/180 s, bias; per horizon and mode; paired trip-level bootstrap
   (1000 resamples, 95 %) of the MAE difference against Entur and against the SIRI-only model; SHAP on a test sample.
 
+## Ablation: which data sources earn their place (`ablation.py`)
+Downloads the feature tables the nightly job has built, splits them the way the nightly job does (the last third of the
+days, at most 3, is the holdout), trains all six configurations (SIRI only, +weather, +bikes, +traffic, +weather+bikes,
+all) and writes to the output folder: `metrics_overall.csv`, `metrics_by_horizon.csv`, `metrics_by_mode.csv` and
+`summary.json` (days, row counts, best iterations, paired trip-level bootstrap of every configuration against Entur and
+of every added source against the SIRI-only model). It takes about 30 minutes on a laptop and needs 16 GB of memory.
+
+    set -a; . ./.env; set +a            # S3 credentials (the deployer profile cannot list the bucket)
+    PYTHONPATH=. .venv/bin/python -m prediction.ablation --out prediction/results/ablation_2026-11-21
+    # optional: --holdout-days 3
+
+Run it again when more days have accumulated and keep each result in its own folder (`prediction/results/` is not in git).
+
 ## Not in this version
 Road travel times (Vegvesen) and flights (Avinor) are collected but not joined: the travel time sites have no
 coordinates in our data, and flights only matter near the airport. They are the next modalities.
