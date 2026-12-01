@@ -46,6 +46,16 @@ of every added source against the SIRI-only model). It takes about 30 minutes on
 
 Run it again when more days have accumulated and keep each result in its own folder (`prediction/results/` is not in git).
 
+## Reading the results and checking the system
+* `prediction/report_nights.py`: one line per night (days, train and holdout days, MAE of Entur / that night's model /
+  the champion, promoted or not), the feature days in S3 and the champion; `--last` adds the bootstrap of the newest night.
+
+      set -a; . ./.env; set +a
+      PYTHONPATH=. .venv/bin/python -m prediction.report_nights --last
+
+* `monitor/health_round.sh [minutes]`: one health round of the whole pipeline (stale sources, errors in all log groups,
+  failed calls per source, memory of the hourly compaction); runs with the `sam-deployer` profile in about two minutes.
+
 ## Not in this version
 Road travel times (Vegvesen) and flights (Avinor) are collected but not joined: the travel time sites have no
 coordinates in our data, and flights only matter near the airport. They are the next modalities.
