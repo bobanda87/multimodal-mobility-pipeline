@@ -135,3 +135,13 @@ Reasons a task fails without any log line (image cannot be pulled, out of memory
 Lines that are not errors: `skipped: N days, need M` (fewer than two complete days) and the JSON report at the end of a run.
 Metrics (console: CloudWatch -> All metrics -> `Prediction`): `Failed`, `Skipped`, `Promoted`, `TrainRows`, `GainVsEntur`,
 and `Mae` per `Model` and `Horizon`. Where the other logs are read: `monitor/README.md`.
+
+### Radius, zero-delay and intercity checks
+Each is its own script and prints a table; results go to `prediction/results/<name>/` (not in git).
+
+    PYTHONPATH=. .venv/bin/python -m prediction.situation_radius --holdout-from 2026-11-28   # situations at 300/500/700 m + placebo
+    PYTHONPATH=. .venv/bin/python -m prediction.alert_variants --holdout-from 2026-11-28     # alerts with and without delay 0
+    PYTHONPATH=. .venv/bin/python -m prediction.transfer_radius                              # rail -> bus at 100/300/500 m, 3 designs
+    PYTHONPATH=. .venv/bin/python -m prediction.intercity_links                              # Oslo city -> long-distance rail/bus, flights
+
+`alert_variants` needs the S3 credentials of `.env` only if `alerts.parquet` is not cached; the others read `prediction/data`.
