@@ -56,6 +56,19 @@ Run it again when more days have accumulated and keep each result in its own fol
 * `monitor/health_round.sh [minutes]`: one health round of the whole pipeline (stale sources, errors in all log groups,
   failed calls per source, memory of the hourly compaction); runs with the `sam-deployer` profile in about two minutes.
 
+## Where the extra sources help: `niche_analysis.py`
+The plain ablation averages over all rows and finds no gain from weather, bikes or traffic. This script looks per
+condition (precipitation, temperature, wind, road congestion, empty bike station): the bias of the SIRI-only model
+with a trip-level interval, the MAE difference of the model with the extra source, and a (day, hour) cell correlation.
+It trains four models on the earlier days and tests on the later days (about 40 minutes, 16 GB):
+
+    PYTHONPATH=. .venv/bin/python -m prediction.niche_analysis --data prediction/data \
+        --out prediction/results/niche_2026-12-03 --holdout-from 2026-11-28
+
+`prediction/data` holds the feature tables (`prediction/nightly.py download_window` or the S3 folder `prediction/features/`).
+Result of 2026-12-03: road traffic helps buses and trams on congested roads (bias of the SIRI-only model 16 s on free
+roads, 68 s on jammed ones; the traffic model is 1 to 3 s better in every bin); weather and bikes do not help.
+
 ## Not in this version
 Road travel times (Vegvesen) and flights (Avinor) are collected but not joined: the travel time sites have no
 coordinates in our data, and flights only matter near the airport. They are the next modalities.
