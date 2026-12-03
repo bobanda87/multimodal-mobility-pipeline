@@ -69,6 +69,15 @@ It trains four models on the earlier days and tests on the later days (about 40 
 Result of 2026-12-03: road traffic helps buses and trams on congested roads (bias of the SIRI-only model 16 s on free
 roads, 68 s on jammed ones; the traffic model is 1 to 3 s better in every bin); weather and bikes do not help.
 
+## Is the traffic gain real, and what links exist at all? (`traffic_placebo.py`, `multimodal_links.py`)
+* `traffic_placebo.py` compares the SIRI-only model with a fine clock (minute of the day) against the same model plus the
+  traffic features of the site near the stop, and against a placebo whose traffic features are shuffled among rows of the
+  same 15 minutes. About 85% of the gain survives the shuffle test only with the real, local value
+  (`--holdout-from 2026-11-28`, about 40 minutes, 16 GB).
+* `multimodal_links.py` removes the (weekday, hour) mean of each series (weather, bike rentals, road congestion, delays)
+  and correlates what is left at city level (15-minute bins) and at station level (rentals at a station against the
+  delay of vehicles within 300 m, lags -60..+60 min, bootstrap over days). It needs the S3 credentials (bike data).
+
 ## Not in this version
 Road travel times (Vegvesen) and flights (Avinor) are collected but not joined: the travel time sites have no
 coordinates in our data, and flights only matter near the airport. They are the next modalities.
