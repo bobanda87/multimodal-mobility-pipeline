@@ -145,3 +145,15 @@ Each is its own script and prints a table; results go to `prediction/results/<na
     PYTHONPATH=. .venv/bin/python -m prediction.intercity_links                              # Oslo city -> long-distance rail/bus, flights
 
 `alert_variants` needs the S3 credentials of `.env` only if `alerts.parquet` is not cached; the others read `prediction/data`.
+
+### Context, regimes, flights, scale, publishing
+    PYTHONPATH=. .venv/bin/python -m prediction.context_ablation --holdout-from 2026-11-28     # SIRI -> +regime -> +network -> +weather -> +traffic -> +bikes, by regime, SHAP
+    PYTHONPATH=. .venv/bin/python -m prediction.delay_classification --holdout-from 2026-11-28 # "late by more than 3 / 5 minutes", warnings
+    PYTHONPATH=. .venv/bin/python -m prediction.mode_regimes                                   # co-movement of the modes and weather effects by regime
+    (set -a; source .env; set +a; unset AWS_PROFILE; PYTHONPATH=. .venv/bin/python -m prediction.avinor_weather_links)   # weather / city delay -> OSL flight delay, new pipeline and winter (raw weather files read in memory)
+    AWS_PROFILE=sam-deployer PYTHONPATH=. .venv/bin/python -m prediction.scalability_report logs    # Lambda and nightly-job usage from Logs Insights
+    (set -a; source .env; set +a; unset AWS_PROFILE; PYTHONPATH=. .venv/bin/python -m prediction.scalability_report storage)   # S3 objects and bytes per source and day
+    PYTHONPATH=. .venv/bin/python -m prediction.scalability_report report                           # joins both, cost estimate at list prices (edit PRICE; not the bill)
+    (set -a; source .env; set +a; unset AWS_PROFILE; PYTHONPATH=. .venv/bin/python -m prediction.publish_derived)   # results and caches -> s3://phdprojectdata/derived/<date>/ with manifest.json
+
+`derived/` is only for what the analyses compute; collected data (`data/`) and the normalised files are never written by these scripts.
