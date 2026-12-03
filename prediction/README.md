@@ -78,6 +78,15 @@ roads, 68 s on jammed ones; the traffic model is 1 to 3 s better in every bin); 
   and correlates what is left at city level (15-minute bins) and at station level (rentals at a station against the
   delay of vehicles within 300 m, lags -60..+60 min, bootstrap over days). It needs the S3 credentials (bike data).
 
+## More links with a mechanism (`bike_demand.py`, `mode_links_extra.py`, `disruption_features.py`, `winter_links.py`)
+* `bike_demand.py`: the other direction, rentals of a station in the next 15 minutes from clock, own history, weather,
+  public transport delay and traffic (Poisson LightGBM; also the city total and the bias by rain).
+* `mode_links_extra.py`: a late metro/tram/train against the buses at the same hub, and OSL flights against the delay of
+  rail and buses near the airport.
+* `disruption_features.py`: Entur alerts and Vegvesen road situations (read from the raw files, with place and period) as
+  inputs, without looking ahead; gain and bias on the rows that carry a flag.
+* `winter_links.py`: frost in the static study's winter data (only the road temperature is filled there).
+
 ## Not in this version
 Road travel times (Vegvesen) and flights (Avinor) are collected but not joined: the travel time sites have no
 coordinates in our data, and flights only matter near the airport. They are the next modalities.
