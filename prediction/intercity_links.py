@@ -9,8 +9,8 @@ All earlier link tests stayed inside Oslo. The collected SIRI data is national (
   control   buses of Trondheim (AtB), a city with no physical connection to Oslo
 
 The control is the point: weather, a national holiday or a strike delay everybody, so Oslo against ANY other place
-shows some correlation. Only what Oslo explains beyond what Trondheim explains is a link. Series are cleaned of their
-(weekday, hour) mean, intervals by bootstrapping whole days. Lags are in 30 minutes:
+shows some correlation. Only what Oslo explains beyond what Trondheim explains is a link. Series are used as they are,
+intervals by bootstrapping whole days. Lags are in 30 minutes:
 > 0 means the city leads (the far vehicle is read later).
 
 The last part does the same for flights: delay of departures and arrivals of Oslo Gardermoen (OSL) against the Oslo city
@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from prediction.mode_links_extra import osl_flights
-from prediction.multimodal_links import BBOX, corr_ci, demean, local_time
+from prediction.multimodal_links import BBOX, corr_ci, local_time
 
 BIN = 1800
 FAR_KM = 100
@@ -52,7 +52,7 @@ def series(data: str) -> pd.DataFrame:
 def lagged(a: pd.DataFrame, b: pd.DataFrame, lag: int, xcol: str, ycol: str) -> dict:
     """Correlation of a at bin t with b at bin t + lag (a leads by lag bins)."""
     m = a[["b", xcol, "day"]].assign(b=a["b"] + lag).merge(b[["b", ycol]].rename(columns={ycol: "y"}), on="b")
-    return corr_ci(m[xcol].values, m["y"].values, m["day"].values, n_boot=300)
+    return corr_ci(m[xcol].values, m["y"].values, m["day"].values)
 
 
 def main() -> None:
@@ -68,7 +68,7 @@ def main() -> None:
     for k, g in s.groupby("kind"):
         g = g[g["n"] >= (20 if k == "city" else 3)].reset_index(drop=True)
         g = g.join(local_time(g["b"] * BIN))
-        wide[k] = demean(g, ["delay"], ["how"])
+        wide[k] = g
     rows = []
     for far in ["far_rail", "far_bus", "control"]:
         if far not in wide or "city" not in wide:
@@ -86,7 +86,6 @@ def main() -> None:
     fl = fl.assign(b=(fl["sched"] // BIN).astype("int64")).groupby("b").agg(flight_delay=("delay_min", "mean"), flights=("delay_min", "size")).reset_index()
     fl = fl[fl["flights"] >= 3].reset_index(drop=True)
     fl = fl.join(local_time(fl["b"] * BIN))
-    fl = demean(fl, ["flight_delay"], ["how"])
     rows = []
     for lag in range(-2, 5):
         rows.append({"pair": "city -> flights", "city_leads_by_min": lag * 30, **lagged(wide["city"], fl, lag, "delay", "flight_delay")})

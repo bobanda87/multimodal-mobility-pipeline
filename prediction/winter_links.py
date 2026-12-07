@@ -8,8 +8,8 @@ to 245,000 s. Snow and ice (road temperature near 0 with precipitation) therefor
 raw weather files of those days (it rewrites shared S3 files, not done here) or a winter of the new pipeline.
 
 What can be asked: does a road at or below freezing change the number of bikes in use, the number of public transport
-vehicles reporting, or the delay (clipped to 0 .. 30 min), compared with a warmer road at the same hour of the day?
-Everything is averaged to 30 minutes, the mean of its (daytype, hour) cell and of its window is removed, and the
+vehicles reporting, or the delay (clipped to 0 .. 30 min), compared with a warmer road?
+Everything is averaged to 30 minutes, the mean of its window is removed (centring), and the
 interval comes from bootstrapping whole days.
 
   PYTHONPATH=. .venv/bin/python -m prediction.winter_links --out prediction/results/winter
@@ -59,12 +59,11 @@ def residuals(g: pd.DataFrame) -> pd.DataFrame:
     out = g.copy()
     for c in OUTCOMES + ["road_temperature"]:
         if c in out:
-            out[c] = out[c] - out.groupby(["daytype", "hour"])[c].transform("mean")
             out[c] = out[c] - out.groupby("window")[c].transform("mean")
     return out
 
 
-def effect_ci(res: pd.DataFrame, mask: np.ndarray, ref: np.ndarray, y: str, n_boot: int = 500, seed: int = 0):
+def effect_ci(res: pd.DataFrame, mask: np.ndarray, ref: np.ndarray, y: str, n_boot: int = 5000, seed: int = 0):
     """Mean of the residual in the condition minus the mean in the reference, resampling whole days."""
     ok = res[y].notna().values
     a, b = mask & ok, ref & ok
@@ -76,7 +75,7 @@ def effect_ci(res: pd.DataFrame, mask: np.ndarray, ref: np.ndarray, y: str, n_bo
     f = lambda s: s[0] / s[1] - s[2] / s[3]
     rng = np.random.default_rng(seed)
     boot = [f(m[rng.integers(0, len(m), len(m))].sum(axis=0)) for _ in range(n_boot)]
-    return float(f(m.sum(axis=0))), float(np.nanquantile(boot, 0.025)), float(np.nanquantile(boot, 0.975)), int(a.sum())
+    return float(f(m.sum(axis=0))), float(np.nanquantile(boot, 0.025)), float(np.nanquantile(boot, 0.975)), int(a.sum()), float(np.nanquantile(boot, 0.05)), float(np.nanquantile(boot, 0.95))
 
 
 def main() -> None:
@@ -95,11 +94,11 @@ def main() -> None:
         for y in OUTCOMES:
             e = effect_ci(res, (g["condition"] == cond).values, ref, y)
             if e:
-                rows.append({"condition": cond, "outcome": y, "effect_vs_reference": e[0], "lo": e[1], "hi": e[2], "half_hours": e[3],
+                rows.append({"condition": cond, "outcome": y, "effect_vs_reference": e[0], "lo": e[1], "hi": e[2], "lo90": e[4], "hi90": e[5], "half_hours": e[3],
                              "reference_mean": float(g.loc[ref, y].mean())})
     effects = pd.DataFrame(rows)
     effects.to_csv(out / "condition_effects.csv", index=False)
-    print("\nEFFECT OF A CONDITION (residual after daytype x hour and window; difference to the reference)")
+    print("\nEFFECT OF A CONDITION (residual after the window mean; difference to the reference)")
     print(effects.round(3).to_string(index=False))
     cor = []
     for x in ["road_temperature"]:

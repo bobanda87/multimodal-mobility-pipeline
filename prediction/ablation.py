@@ -30,12 +30,15 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="prediction/results/ablation")
     ap.add_argument("--holdout-days", type=int, default=None, help="default: as the nightly job (a third, at most 3)")
+    ap.add_argument("--last-day", default=None, help="ignore feature days after this local day, YYYY-MM-DD (freezes the data set)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="ablation_"))
     try:
         days = nightly.download_window(work, datetime.now(timezone.utc))
+        if args.last_day:
+            days = [d for d in days if d <= args.last_day]
         n_hold = args.holdout_days or min(nightly.HOLDOUT_DAYS, max(1, len(days) // 3))
         holdout_days, train_days = days[-n_hold:], days[:-n_hold]
         print(f"train days {train_days}, holdout days {holdout_days}", flush=True)

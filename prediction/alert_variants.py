@@ -70,7 +70,7 @@ def main() -> None:
             rows.append({"rows": label, "n": int(m.sum())})
             continue
         sub = hold[m].reset_index(drop=True)
-        r = metrics.paired_bootstrap(sub, pb[m], pa[m], n_boot=500)
+        r = metrics.paired_bootstrap(sub, pb[m], pa[m], n_boot=2000)
         row = {"rows": label, "n": int(m.sum()), "mae_A": float(np.abs(pa[m] - sub["target"]).mean()),
                "mae_B": float(np.abs(pb[m] - sub["target"]).mean()), "B_vs_A": r["mae_diff"], "lo": r["ci_low"], "hi": r["ci_high"]}
         rows.append(row)

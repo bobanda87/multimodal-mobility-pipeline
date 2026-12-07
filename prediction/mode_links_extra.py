@@ -1,6 +1,6 @@
 """
 Two more cross-modal links with a mechanism, tested without a model (same method as multimodal_links.py: the
-(weekday, hour) mean of every series removed, intervals by bootstrapping whole days).
+series as they are, intervals by bootstrapping whole days).
 
   transfers  A late metro / tram / train makes the buses that wait for its passengers or share its crowd late.
              Hubs = every metro, tram or rail stop that has a bus stop within 300 m. Delay of the rail-bound vehicle
@@ -65,14 +65,14 @@ def transfer_links(p: pd.DataFrame) -> pd.DataFrame:
         q = (p if kind == "all" else p[p["hub_kind"] == kind]).reset_index(drop=True)
         if len(q) < 2000:
             continue
-        within = demean(q, ["src", "dst"], ["hub", "how"])
+        within = demean(q, ["src", "dst"], ["hub"])
         local = demean(within, ["src", "dst"], ["bin"])
         for design, d in [("within hub", within), ("local difference", local)]:
             for lag in range(-4, 5):  # lag > 0: the rail-bound vehicle's delay is read `lag` quarters of an hour BEFORE the buses'
                 s = d.assign(bin=d["bin"] + lag)[["hub", "bin", "src"]]
                 m = d[["hub", "bin", "dst", "day"]].merge(s, on=["hub", "bin"])
                 out.append({"hubs_of": kind, "design": design, "rail_leads_bus_by_min": lag * 15,
-                            **corr_ci(m["src"].values, m["dst"].values, m["day"].values, n_boot=150)})
+                            **corr_ci(m["src"].values, m["dst"].values, m["day"].values)})
     return pd.DataFrame(out)
 
 
@@ -106,13 +106,13 @@ def flight_links(data: str, flights: pd.DataFrame) -> pd.DataFrame:
         g = pt[(pt["mode"] == mode) & (pt["n"] >= 5)].merge(fl[fl["flights"] >= 3], on="b").reset_index(drop=True)
         t = local_time(g["b"] * bin30)
         g = g.join(t)
-        d = demean(g, ["delay", "flight_delay", "late_share"], ["how"])
+        d = g
         for lag in range(-2, 5):  # lag > 0: the vehicles are read `lag` half hours after the flights
             ptd = pd.DataFrame({"b": g["b"] - lag, "p": d["delay"].values})
             m = d[["b", "flight_delay", "late_share", "day"]].merge(ptd, on="b")
             for var in ["flight_delay", "late_share"]:
                 out.append({"mode": mode, "flight_measure": var, "pt_follows_flights_by_min": lag * 30,
-                            **corr_ci(m[var].values, m["p"].values, m["day"].values, n_boot=300)})
+                            **corr_ci(m[var].values, m["p"].values, m["day"].values)})
     return pd.DataFrame(out)
 
 

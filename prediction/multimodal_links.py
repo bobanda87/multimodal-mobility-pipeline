@@ -1,9 +1,10 @@
 """
 Which links between the modes exist at all, before any model? (the question a prediction model cannot answer)
 
-Raw series of weather, bike rentals, road congestion and delays share one thing, the daily rhythm, so their plain
-correlation says nothing (the static study's week windows flip sign between weeks for that reason). Here every series
-has its (weekday, hour) mean removed first, and a link is only counted when it survives that. Two designs:
+Weather, bike rentals, road congestion and delays share the daily rhythm and the weather of the day, so their plain
+correlation is a description of how they move together, causes shared on a bad day included, not proof of influence
+(the static study's week windows flip sign between weeks for that reason: bike rentals and temperature differ between days).
+The correlations are therefore taken as they are, and the level of the whole day removed only as a check. Two designs:
 
   city level     one value per 15 minutes for Oslo: precipitation, temperature, wind, road congestion (tt_ratio of
                  the travel time sites), bike rentals (drops of bikes available, summed over all stations), delay of
@@ -73,8 +74,9 @@ def demean(df: pd.DataFrame, cols: list[str], by: list[str]) -> pd.DataFrame:
     return df.assign(**{c: df[c] - df.groupby(by)[c].transform("mean") for c in cols})
 
 
-def corr_ci(x: np.ndarray, y: np.ndarray, day: np.ndarray, n_boot: int = 300, seed: int = 0) -> dict:
-    """Pearson r with a 95% interval from resampling whole days (neighbouring quarters of an hour are not independent)."""
+def corr_ci(x: np.ndarray, y: np.ndarray, day: np.ndarray, n_boot: int = 5000, seed: int = 0) -> dict:
+    """Pearson r with a 95% interval (lo, hi) and a 90% interval (lo90, hi90, the one a two one-sided equivalence test at 5% uses)
+    from resampling whole days (neighbouring quarters of an hour are not independent)."""
     ok = ~(np.isnan(x) | np.isnan(y))
     x, y, day = x[ok], y[ok], day[ok]
     if len(x) < 50 or x.std() == 0 or y.std() == 0:
@@ -89,7 +91,7 @@ def corr_ci(x: np.ndarray, y: np.ndarray, day: np.ndarray, n_boot: int = 300, se
     rng = np.random.default_rng(seed)
     boot = [r(m[rng.integers(0, len(m), len(m))].sum(axis=0)) for _ in range(n_boot)]
     return {"n": int(len(x)), "r": float(r(m.sum(axis=0))), "lo": float(np.nanquantile(boot, 0.025)),
-            "hi": float(np.nanquantile(boot, 0.975))}
+            "hi": float(np.nanquantile(boot, 0.975)), "lo90": float(np.nanquantile(boot, 0.05)), "hi90": float(np.nanquantile(boot, 0.95))}
 
 
 def city_panel(pt: pd.DataFrame, bikes: pd.DataFrame) -> pd.DataFrame:
@@ -114,7 +116,7 @@ def city_panel(pt: pd.DataFrame, bikes: pd.DataFrame) -> pd.DataFrame:
 
 def city_links(g: pd.DataFrame) -> list[dict]:
     cols = ["precip", "temp", "wind", "tt", "rentals", "returns", "delay_road", "delay_metro", "events"]
-    d = demean(g, cols, ["how"])
+    d = g.copy()
     out = []
 
     def add(label, x, y, lag=0):
@@ -148,15 +150,6 @@ def city_links(g: pd.DataFrame) -> list[dict]:
                  ("precip", "tt"), ("precip", "delay_road"), ("temp", "rentals")]:
         out.append({"pair": f"{x} -> {y} | day level removed", "x": x, "y": y, "lag_bins": 0,
                     **corr_ci(dd[x].values, dd[y].values, dd["day"].values)})
-    # a finer rhythm: the mean of each quarter of an hour of the week (a rush hour ramps up inside the hour, which a
-    # per-hour mean leaves in both series), alone and together with the level of the day
-    fine = demean(g, cols, ["qow"])
-    fine_day = demean(fine, cols, ["day"])
-    for label, frame in [("quarter-of-week removed", fine), ("quarter-of-week and day level removed", fine_day)]:
-        for x, y in [("rentals", "delay_road"), ("rentals", "delay_metro"), ("tt", "delay_road"), ("precip", "rentals"),
-                     ("precip", "tt"), ("precip", "delay_road"), ("temp", "rentals"), ("precip", "events")]:
-            out.append({"pair": f"{x} -> {y} | {label}", "x": x, "y": y, "lag_bins": 0,
-                        **corr_ci(frame[x].values, frame[y].values, frame["day"].values)})
     return out
 
 
@@ -194,7 +187,7 @@ def zone_panel(p: pd.DataFrame) -> pd.DataFrame:
 def station_links(p: pd.DataFrame, label: str) -> list[dict]:
     out = []
     p = p.sort_values(["station", "bin"]).reset_index(drop=True)
-    within = demean(p, ["dep", "delay"], ["station", "how"])  # a station's own typical rhythm removed
+    within = demean(p, ["dep", "delay"], ["station"])  # the mean of the station removed
     local = demean(within, ["dep", "delay"], ["bin"])  # and the city-wide value of that quarter of an hour
     for design, d in [("within station", within), ("local difference", local)]:
         for lag in range(-4, 5):
@@ -202,7 +195,7 @@ def station_links(p: pd.DataFrame, label: str) -> list[dict]:
             dly = d.assign(bin=d["bin"] + lag * BIN_S)[["station", "bin", "delay"]]
             m = d[["station", "bin", "dep", "day"]].merge(dly, on=["station", "bin"], suffixes=("", "_d"))
             out.append({"subset": label, "design": design, "delay_leads_rentals_by_min": lag * 15,
-                        **corr_ci(m["delay"].values, m["dep"].values, m["day"].values, n_boot=150)})
+                        **corr_ci(m["delay"].values, m["dep"].values, m["day"].values)})
     return out
 
 
@@ -221,7 +214,7 @@ def main() -> None:
     g = city_panel(pt, bikes)
     city = pd.DataFrame(city_links(g))
     city.to_csv(out / "city_links.csv", index=False)
-    print(f"\nCITY LEVEL ({len(g)} quarters of an hour, weekday x hour means removed)")
+    print(f"\nCITY LEVEL ({len(g)} quarters of an hour, raw)")
     print(city.round(3).to_string(index=False), flush=True)
     rows = []
     for label, modes in [("all modes", None), ("tram+metro", ["tram", "metro"]), ("bus", ["bus"])]:

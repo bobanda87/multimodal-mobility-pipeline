@@ -120,7 +120,7 @@ def main() -> None:
         sub = hold[mask].reset_index(drop=True)
         row = {"rows": label, "n": int(mask.sum()), "mae_A": float(np.abs(preds["A"][mask] - sub["target"]).mean())}
         for name in [k for k in preds if k != "A"]:
-            r = metrics.paired_bootstrap(sub, preds[name][mask], preds["A"][mask], n_boot=300)
+            r = metrics.paired_bootstrap(sub, preds[name][mask], preds["A"][mask], n_boot=2000)
             row[f"{name}_vs_A"], row[f"{name}_lo"], row[f"{name}_hi"] = r["mae_diff"], r["ci_low"], r["ci_high"]
         rows.append(row)
         print(f"\n{label} (n={row['n']}, MAE A {row['mae_A']:.2f})")

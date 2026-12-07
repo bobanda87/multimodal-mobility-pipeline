@@ -5,11 +5,10 @@ Oslo, 15-minute panel (features_*.parquet, horizon 300 s, Oslo box): the mean de
 mean precipitation / air temperature / wind, and the bike rentals (drops of available bikes, all stations).
 Regimes: weekday rush hours (7-9, 15-17), weekday other hours (6-22), weekend (6-22), and rain / dry.
 
-  comovement   correlation of the delays of every pair of modes in each regime, three ways: raw (what the shared daily
-               rhythm alone gives), after the (weekday, hour) mean is removed, and after the 15 minutes of the week mean is
-               removed. What survives the last one is a link of the moment, not of the clock.
+  comovement   correlation of the delays of every pair of modes in each regime, raw (the link as it is, shared
+               rhythm and shared causes included).
   weather      the effect of rain (>= 0.1 mm/h) and of freezing air (<= 0.5 C) on the delay of each mode and on bike
-               rentals, per regime: residual after the (weekday, hour) mean, difference to the other bins, bootstrap over days.
+               rentals, per regime: difference to the other bins of the same regime, bootstrap over days.
 
   PYTHONPATH=. .venv/bin/python -m prediction.mode_regimes --data prediction/data --out prediction/results/mode_regimes
 """
@@ -21,7 +20,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from prediction.multimodal_links import BBOX, BIN_S, corr_ci, demean, load_bikes, local_time
+from prediction.multimodal_links import BBOX, BIN_S, corr_ci, load_bikes, local_time
 from prediction.winter_links import effect_ci
 
 MODES = ["bus", "tram", "metro", "rail"]
@@ -57,19 +56,19 @@ def regime_masks(g: pd.DataFrame) -> dict[str, np.ndarray]:
 
 def comovement(g: pd.DataFrame) -> pd.DataFrame:
     modes = [m for m in MODES if m in g]
-    raw, hour, fine = g, demean(g, modes, ["how"]), demean(g, modes, ["qow"])
+    raw = g
     rows = []
     for regime, mask in regime_masks(g).items():
         for a, b in combinations(modes, 2):
-            for design, frame in [("raw", raw), ("(weekday, hour) removed", hour), ("quarter of week removed", fine)]:
+            for design, frame in [("raw", raw)]:
                 f = frame[mask]
-                rows.append({"regime": regime, "pair": f"{a} - {b}", "design": design, **corr_ci(f[a].values, f[b].values, f["day"].values, n_boot=200)})
+                rows.append({"regime": regime, "pair": f"{a} - {b}", "design": design, **corr_ci(f[a].values, f[b].values, f["day"].values)})
     return pd.DataFrame(rows)
 
 
 def weather(g: pd.DataFrame) -> pd.DataFrame:
     outcomes = [m for m in MODES if m in g] + ["rentals"]
-    d = demean(g, outcomes, ["how"])
+    d = g
     conds = {"rain (>= 0.1 mm/h)": (g["precip"] >= 0.1).values, "freezing air (<= 0.5 C)": (g["temp"] <= 0.5).values}
     rows = []
     for regime, rm in regime_masks(g).items():
@@ -80,7 +79,7 @@ def weather(g: pd.DataFrame) -> pd.DataFrame:
             for y in outcomes:
                 e = effect_ci(d, m, ref, y)
                 if e:
-                    rows.append({"regime": regime, "condition": cname, "outcome": y, "effect": e[0], "lo": e[1], "hi": e[2], "bins": e[3],
+                    rows.append({"regime": regime, "condition": cname, "outcome": y, "effect": e[0], "lo": e[1], "hi": e[2], "lo90": e[4], "hi90": e[5], "bins": e[3],
                                  "reference_mean": float(g.loc[ref & g[y].notna().values, y].mean())})
     return pd.DataFrame(rows)
 

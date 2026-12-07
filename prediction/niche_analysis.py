@@ -55,14 +55,16 @@ def conditions(df: pd.DataFrame) -> dict[str, tuple[pd.Series, list[tuple[str, p
     }
 
 
-def cluster_bias(sub: pd.DataFrame, err: np.ndarray, n_boot: int = 500, seed: int = 0) -> tuple[float, float, float]:
+def cluster_bias(sub: pd.DataFrame, err: np.ndarray, n_boot: int = 2000, seed: int = 0) -> tuple[float, float, float]:
     """Mean error with a 95% interval, resampling whole trips."""
     key = sub[metrics.TRIP_KEY].astype(str).agg("|".join, axis=1)
     g = pd.DataFrame({"k": key.values, "e": err}).groupby("k")["e"].agg(["sum", "count"])
     s, c = g["sum"].values, g["count"].values
     rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(s), size=(n_boot, len(s)))
-    boot = s[idx].sum(axis=1) / c[idx].sum(axis=1)
+    boot = np.empty(n_boot)
+    for i in range(n_boot):  # one resample at a time: with hundreds of thousands of trips a (n_boot x trips) matrix would not fit
+        pick = rng.integers(0, len(s), len(s))
+        boot[i] = s[pick].sum() / c[pick].sum()
     return float(s.sum() / c.sum()), float(np.quantile(boot, 0.025)), float(np.quantile(boot, 0.975))
 
 
@@ -122,7 +124,7 @@ def main() -> None:
                    "mae_entur": float(np.abs(actual[m] - preds["entur"][m]).mean()),
                    "mae_siri": float(np.abs(err_siri[m]).mean()), "bias_siri": bias, "bias_lo": lo, "bias_hi": hi}
             for source, cfg in SOURCES.items():
-                d = metrics.paired_bootstrap(sub, preds[cfg][m], preds["siri"][m], n_boot=500)
+                d = metrics.paired_bootstrap(sub, preds[cfg][m], preds["siri"][m], n_boot=2000)
                 row[f"{source}_vs_siri"], row[f"{source}_lo"], row[f"{source}_hi"] = d["mae_diff"], d["ci_low"], d["ci_high"]
             rows.append(row)
             print(f"{cname:16s} {label:24s} n={m.sum():8d} bias {bias:+6.1f} [{lo:+.1f},{hi:+.1f}]  "

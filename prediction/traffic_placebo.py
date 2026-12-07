@@ -87,7 +87,7 @@ def main() -> None:
         sub = hold[m].reset_index(drop=True)
         row = {"rows": label, "n": int(m.sum()), "mae_A": float(np.abs(preds["A clock"][m] - sub["target"]).mean())}
         for name in ["B traffic", "C placebo"]:
-            d = metrics.paired_bootstrap(sub, preds[name][m], preds["A clock"][m], n_boot=500)
+            d = metrics.paired_bootstrap(sub, preds[name][m], preds["A clock"][m], n_boot=2000)
             row[f"{name[0]}_vs_A"], row[f"{name[0]}_lo"], row[f"{name[0]}_hi"] = d["mae_diff"], d["ci_low"], d["ci_high"]
         rows.append(row)
         print(f"{label:42s} n={m.sum():8d} MAE A {row['mae_A']:6.2f} | B-A {row['B_vs_A']:+.2f} [{row['B_lo']:+.2f},{row['B_hi']:+.2f}]"

@@ -11,7 +11,7 @@ Two periods, because the winter is where weather should matter and the new pipel
            mode_links_extra, city delay from the SIRI feature tables (horizon 300 s, Oslo box).
 
 Per 30 minutes of scheduled departure time: mean flight delay (clipped to -15 .. 120 min) and share of departures more than 15
-minutes late. Every series has its (weekday, hour) mean (and its window mean) removed; intervals by bootstrapping whole days.
+minutes late. Every series has its period mean removed (centring only); intervals by bootstrapping whole days.
   correlations    air temperature, precipitation, wind, city delay at lags of -1 h .. +2 h against the flight measures
   conditions      precipitation (>= 0.1 mm/h), freezing air (<= 0.5 C), snow-like (both), wind >= 8 m/s, against all other half hours
 
@@ -39,6 +39,9 @@ DATA = Path("prediction/data")
 FILES_PER_DAY = 48
 OSL_WEATHER_KM = 25
 WEATHER_COLS = ["air_temperature", "precipitation_intensity", "wind_speed", "road_temperature"]
+
+
+LATE_MIN = 15  # a departure counts as late above this many minutes (--late-min)
 
 
 def epoch_s(ts: pd.Series) -> pd.Series:
@@ -95,7 +98,7 @@ def flights_series(fl: pd.DataFrame) -> pd.DataFrame:
     fl = fl[fl["kind"] == "D"].copy() if "kind" in fl else fl.copy()
     fl["b"] = (fl["sched"] // BIN).astype("int64")
     fl["d"] = fl["delay_min"].clip(-15, 120)
-    g = fl.groupby("b").agg(flight_delay=("d", "mean"), late_share=("delay_min", lambda x: (x > 15).mean()), flights=("d", "size")).reset_index()
+    g = fl.groupby("b").agg(flight_delay=("d", "mean"), late_share=("delay_min", lambda x: (x > LATE_MIN).mean()), flights=("d", "size")).reset_index()
     return g[g["flights"] >= 3]
 
 
@@ -103,8 +106,7 @@ def analyse(panel: pd.DataFrame, label: str, out: Path) -> None:
     panel = panel.sort_values("b").reset_index(drop=True)
     panel = panel.join(local_time(panel["b"] * BIN))
     cols = [c for c in ["air_temperature", "precipitation_intensity", "wind_speed", "city_delay", "flight_delay", "late_share"] if c in panel]
-    d = demean(panel, cols, ["how"])
-    d = demean(d, cols, ["period"])
+    d = demean(panel, cols, ["period"])
     print(f"\n=== {label}: {len(d)} half hours, {d['day'].nunique()} days, flights per half hour {panel['flights'].mean():.1f}", flush=True)
     idx = d.set_index("b")
     rows = []
@@ -112,7 +114,7 @@ def analyse(panel: pd.DataFrame, label: str, out: Path) -> None:
         for y in ["flight_delay", "late_share"]:
             for lag in range(-2, 5):  # lag > 0: the flights are read `lag` half hours after x
                 ys = idx[y].reindex(d["b"].values + lag).values
-                rows.append({"period": label, "x": x, "y": y, "x_leads_by_min": lag * 30, **corr_ci(d[x].values.astype(float), ys, d["day"].values, n_boot=200)})
+                rows.append({"period": label, "x": x, "y": y, "x_leads_by_min": lag * 30, **corr_ci(d[x].values.astype(float), ys, d["day"].values)})
     cor = pd.DataFrame(rows)
     print("correlation of the residuals (lag 0 and the strongest lag of each pair)")
     best = cor.assign(a=cor["r"].abs()).sort_values("a", ascending=False).drop_duplicates(["x", "y"])
@@ -130,7 +132,7 @@ def analyse(panel: pd.DataFrame, label: str, out: Path) -> None:
         for y in ["flight_delay", "late_share"] + (["city_delay"] if "city_delay" in d else []):
             e = effect_ci(d.assign(day=d["day"]), m, ref, y)
             if e:
-                eff.append({"period": label, "condition": name, "outcome": y, "effect": e[0], "lo": e[1], "hi": e[2], "half_hours": e[3],
+                eff.append({"period": label, "condition": name, "outcome": y, "effect": e[0], "lo": e[1], "hi": e[2], "lo90": e[4], "hi90": e[5], "half_hours": e[3],
                             "reference_mean": float(panel.loc[ref, y].mean())})
     eff = pd.DataFrame(eff)
     eff.to_csv(out / f"conditions_{label}.csv", index=False)
@@ -176,7 +178,10 @@ def main() -> None:
     ap.add_argument("--data", default="prediction/data")
     ap.add_argument("--out", default="prediction/results/avinor")
     ap.add_argument("--skip", choices=["winter", "new"], default=None)
+    ap.add_argument("--late-min", type=float, default=15, help="a departure is late above this many minutes (default 15; flight_delay is the mean delay, unaffected)")
     args = ap.parse_args()
+    global LATE_MIN
+    LATE_MIN = args.late_min
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if args.skip != "new":

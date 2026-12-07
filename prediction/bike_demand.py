@@ -107,7 +107,7 @@ def poisson_dev(y, mu):
     return float(2 * (t - (y - mu)).mean())
 
 
-def cluster_ci(df: pd.DataFrame, e_a: np.ndarray, e_b: np.ndarray, n_boot: int = 500, seed: int = 0) -> tuple[float, float, float]:
+def cluster_ci(df: pd.DataFrame, e_a: np.ndarray, e_b: np.ndarray, n_boot: int = 2000, seed: int = 0) -> tuple[float, float, float]:
     """Difference of mean absolute errors (a minus b) with a 95% interval, resampling whole stations."""
     g = pd.DataFrame({"k": df["station"].values, "d": e_a - e_b}).groupby("k")["d"].agg(["sum", "count"])
     s, c = g["sum"].values, g["count"].values

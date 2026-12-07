@@ -150,10 +150,15 @@ Each is its own script and prints a table; results go to `prediction/results/<na
     PYTHONPATH=. .venv/bin/python -m prediction.context_ablation --holdout-from 2026-11-28     # SIRI -> +regime -> +network -> +weather -> +traffic -> +bikes, by regime, SHAP
     PYTHONPATH=. .venv/bin/python -m prediction.delay_classification --holdout-from 2026-11-28 # "late by more than 3 / 5 minutes", warnings
     PYTHONPATH=. .venv/bin/python -m prediction.mode_regimes                                   # co-movement of the modes and weather effects by regime
-    (set -a; source .env; set +a; unset AWS_PROFILE; PYTHONPATH=. .venv/bin/python -m prediction.avinor_weather_links)   # weather / city delay -> OSL flight delay, new pipeline and winter (raw weather files read in memory)
-    AWS_PROFILE=sam-deployer PYTHONPATH=. .venv/bin/python -m prediction.scalability_report logs    # Lambda and nightly-job usage from Logs Insights
+    PYTHONPATH=. .venv/bin/python -m prediction.mode_influence                                 # does one mode lead another: lags inside the day, event study of delay episodes    (set -a; source .env; set +a; unset AWS_PROFILE; PYTHONPATH=. .venv/bin/python -m prediction.avinor_weather_links)   # weather / city delay -> OSL flight delay, new pipeline and winter (raw weather files read in memory)
+    PYTHONPATH=. .venv/bin/python -m prediction.equivalence --final prediction/results/final_2026-12-05 --out prediction/results/final_2026-12-05/equivalence   # is a link negligible: interval inside +-SESOI    AWS_PROFILE=sam-deployer PYTHONPATH=. .venv/bin/python -m prediction.scalability_report logs    # Lambda and nightly-job usage from Logs Insights
     (set -a; source .env; set +a; unset AWS_PROFILE; PYTHONPATH=. .venv/bin/python -m prediction.scalability_report storage)   # S3 objects and bytes per source and day
     PYTHONPATH=. .venv/bin/python -m prediction.scalability_report report                           # joins both, cost estimate at list prices (edit PRICE; not the bill)
     (set -a; source .env; set +a; unset AWS_PROFILE; PYTHONPATH=. .venv/bin/python -m prediction.publish_derived)   # results and caches -> s3://phdprojectdata/derived/<date>/ with manifest.json
+    PYTHONPATH=. .venv/bin/python -m prediction.api_loadtest --url <ApiUrl> [--cold-wait-min 15]   # load test of the API (PHD_API_KEY from .env); stops at >5% failed; mind the shared 10-execution Lambda limit
+    PYTHONPATH=. .venv/bin/python -m prediction.bike_temperature_robustness   # temperature vs bikes in use in the four winter windows: why the sign changes (9 variants, bootstrap over days)
+    PYTHONPATH=. .venv/bin/python -m prediction.bootstrap_check   # is the day the right bootstrap unit? days vs weekday/weekend vs blocks of 3/7 days, autocorrelation of daily means
+    PYTHONPATH=. .venv/bin/python -m prediction.compare_intervals --old <dir> --new <dir>   # shift of the bounds, width and 'contains 0' between two runs of the same analysis
+    PYTHONPATH=. .venv/bin/python -m prediction.fdr_correction --final prediction/results/final_2026-12-05 --out prediction/results/final_2026-12-05/fdr   # how many 'significant' links survive Benjamini-Hochberg (p approximated from the interval)
 
 `derived/` is only for what the analyses compute; collected data (`data/`) and the normalised files are never written by these scripts.

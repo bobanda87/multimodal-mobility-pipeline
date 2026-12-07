@@ -48,7 +48,7 @@ def evaluate(y, s, thr=None, n_trips_boot=0, trips=None):
             "f1": 2 * prec * rec / max(prec + rec, 1e-12), "warnings_per_1000": float(1000 * w.mean()), "recall_at_precision_0.8": rec80}
 
 
-def pr_auc_ci(y, s, codes, n_boot=100, seed=0):
+def pr_auc_ci(y, s, codes, n_boot=500, seed=0):
     rng = np.random.default_rng(seed)
     n = codes.max() + 1
     order = np.argsort(codes, kind="stable")

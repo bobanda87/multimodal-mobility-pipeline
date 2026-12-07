@@ -84,7 +84,7 @@ def main() -> None:
         for n in names:
             row[f"mae_{n}"] = float(np.abs(preds[n][mask] - sub["target"]).mean())
         for prev, cur in zip(["entur"] + names[:-1], names):
-            d = metrics.paired_bootstrap(sub, preds[cur][mask], preds[prev][mask], n_boot=300)
+            d = metrics.paired_bootstrap(sub, preds[cur][mask], preds[prev][mask], n_boot=2000)
             row[f"{cur}_vs_prev"], row[f"{cur}_lo"], row[f"{cur}_hi"] = d["mae_diff"], d["ci_low"], d["ci_high"]
         rows.append(row)
         print(f"\n{label} (n={row['n']}, Entur MAE {row['mae_entur']:.1f})", flush=True)

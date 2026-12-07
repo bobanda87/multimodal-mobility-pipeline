@@ -185,7 +185,7 @@ def main() -> None:
         row = {"rows": label, "n": int(m.sum()), "mae_A": float(np.abs(err_a[m]).mean()), "bias_A": float(err_a[m].mean()),
                "bias_A_rest": float(err_a[~m].mean()) if (~m).any() else np.nan}
         for name in ["B +alerts", "C +situations", "D +both"]:
-            d = metrics.paired_bootstrap(sub, preds[name][m], preds["A clock"][m], n_boot=500)
+            d = metrics.paired_bootstrap(sub, preds[name][m], preds["A clock"][m], n_boot=2000)
             row[f"{name[0]}_vs_A"], row[f"{name[0]}_lo"], row[f"{name[0]}_hi"] = d["mae_diff"], d["ci_low"], d["ci_high"]
         rows.append(row)
         print(f"{label:50s} n={m.sum():8d} MAE A {row['mae_A']:6.1f} bias A {row['bias_A']:+6.1f} (others {row['bias_A_rest']:+.1f}) | "
