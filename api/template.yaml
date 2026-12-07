@@ -24,7 +24,7 @@ Resources:
     Properties:
       PackageType: Image
       Architectures: [arm64]
-      Timeout: 29
+      Timeout: 300
       MemorySize: 2048
       Environment:
         Variables:
