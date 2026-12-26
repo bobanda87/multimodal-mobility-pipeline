@@ -59,8 +59,95 @@ def _run_locked(name: str, context, task) -> dict:
 
 
 def normalize_handler(event, context):
-    """Normalize the raw files that arrived since each source's watermark."""
+    """Normalize the raw files that arrived since each source's watermark; {"phd_job": id} is a run the API started."""
+    if isinstance(event, dict) and event.get("phd_job"):
+        return run_job(event["phd_job"], event.get("jobs_prefix", "api/jobs/"), context, bool(event.get("continue")))
     return _run_locked("normalize", context, lambda: normalize_data.run_normalization(only_today=True))
+
+
+# ---- runs started from the API (POST /api/v1/normalization/runs): the job JSON is shared with the API ----
+
+LOCK_WAIT_S = 240  # a scheduled run holds the lock for well under a minute; wait for it rather than fail
+
+
+def _job_key(prefix: str, job_id: str) -> str:
+    return f"{prefix.strip('/')}/{job_id}.json"
+
+
+def _put_job(prefix: str, job: dict) -> None:
+    s3_client.put_object(Bucket=S3_BUCKET_NAME, Key=_job_key(prefix, job["id"]), Body=json.dumps(job, default=str).encode(),
+                         ContentType="application/json")
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _with_lock_retry(task, wait_s: float = LOCK_WAIT_S):
+    """Run task, which takes the normalize lock itself and gives up (SystemExit / 'skipped') while another run holds it."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            out = task()
+            if out != "skipped":
+                return out
+        except SystemExit as e:
+            if "running right now" not in str(e):
+                raise RuntimeError(str(e)) from None
+        if time.monotonic() > deadline:
+            raise RuntimeError("the scheduled normalization kept the lock; try again later")
+        time.sleep(15)
+
+
+CONTINUE_BELOW_S = 360  # with less time left, the remaining days go to a fresh invocation of this function
+
+
+def run_job(job_id: str, prefix: str, context, continuation: bool = False) -> dict:
+    """
+    Run a normalization job. A reprocessing of several days runs them one after the other; when the time left in this
+    invocation gets short, it invokes the function again for the remaining days (same job), so no day is cut off.
+    """
+    import contextlib
+    import io
+    job = json.loads(s3_client.get_object(Bucket=S3_BUCKET_NAME, Key=_job_key(prefix, job_id))["Body"].read())
+    expected = "running" if continuation else "queued"
+    if job.get("status") != expected:
+        return {"status": job.get("status")}  # an asynchronous invocation can be delivered twice
+    if not continuation:
+        job.update(status="running", started_at=_now_iso())
+        _put_job(prefix, job)
+    req, log = job["request"], io.StringIO()
+    result = job.get("result") or {}
+    try:
+        with contextlib.redirect_stdout(log):
+            if req["mode"] == "incremental":
+                _with_lock_retry(lambda: _run_locked("normalize", context,
+                                                     lambda: normalize_data.run_normalization(only_today=True))["status"])
+                result = {"mode": "incremental"}
+            else:
+                from analysis import renormalize_day
+                done = list(result.get("days", []))
+                for day in [d for d in req["days"] if d not in done]:
+                    if context and done != result.get("days", []) and context.get_remaining_time_in_millis() / 1000 < CONTINUE_BELOW_S:
+                        job["result"] = {**result, "mode": "reprocess", "source": req["source"], "days": done,
+                                         "log": (result.get("log", "") + log.getvalue())[-20000:]}
+                        _put_job(prefix, job)
+                        import boto3
+                        boto3.client("lambda").invoke(FunctionName=context.function_name, InvocationType="Event",
+                                                      Payload=json.dumps({"phd_job": job_id, "jobs_prefix": prefix,
+                                                                          "continue": True}).encode())
+                        return {"status": "continued"}
+                    _with_lock_retry(lambda: renormalize_day.run(req["source"], day, apply=True))
+                    done.append(day)
+                result = {**result, "mode": "reprocess", "source": req["source"], "days": done}
+        job["status"] = "done"
+    except BaseException as e:  # SystemExit from the reprocessing as well
+        job.update(status="failed", error=f"{type(e).__name__}: {e}")
+    job["result"] = {**result, "log": (result.get("log", "") + log.getvalue())[-20000:]}
+    job["finished_at"] = _now_iso()
+    _put_job(prefix, job)
+    return {"status": job["status"]}
 
 
 def compact_handler(event, context):

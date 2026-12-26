@@ -66,6 +66,11 @@ Resources:
       Policies:
         - S3CrudPolicy:
             BucketName: !Ref BucketName
+        - Statement:
+            - Sid: ContinueLongReprocessing  # a reprocessing of several days continues in a new invocation (handler.run_job)
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-NormalizeFunction-*"
       Events:
         Schedule:
           Type: ScheduleV2
