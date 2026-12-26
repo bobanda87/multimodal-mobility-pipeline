@@ -161,8 +161,16 @@ def main() -> None:
     ap.add_argument("--out", default="prediction/results")
     ap.add_argument("--embargo-hours", type=float, default=3.0,
                     help="trips starting this long before a split boundary are dropped from the earlier set")
+    ap.add_argument("--max-rows", type=int, default=None,
+                    help="keep a share of whole trips so that about this many rows are loaded (all days of a long period do not fit in memory)")
     args = ap.parse_args()
-    run(load(args.data), Path(args.out), embargo_s=int(args.embargo_hours * 3600))
+    caps = None
+    if args.max_rows:
+        days = [f.stem.removeprefix("features_") for f in Path(args.data).glob("features_*.parquet")]
+        caps = [(days, args.max_rows)]
+    df = load(args.data, caps)
+    print(f"loaded {len(df)} rows from {df['local_date'].nunique()} days", flush=True)
+    run(df, Path(args.out), embargo_s=int(args.embargo_hours * 3600))
 
 
 if __name__ == "__main__":

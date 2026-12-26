@@ -34,7 +34,15 @@ WRITER = {
     "winter": "prediction/winter_links.py", "situation_radius": "prediction/situation_radius.py", "alert_variants": "prediction/alert_variants.py",
     "transfer_radius": "prediction/transfer_radius.py", "intercity": "prediction/intercity_links.py", "scalability": "prediction/scalability_report.py", "loadtest": "prediction/api_loadtest.py", "bootstrap_check": "prediction/bootstrap_check.py, prediction/compare_intervals.py", "fdr": "prediction/fdr_correction.py", "bike_temperature": "prediction/bike_temperature_robustness.py", "reliability": "monitor/call_report.py, monitor/gap_report.py",
     "context_ablation": "prediction/context_ablation.py", "delay_classification": "prediction/delay_classification.py",
-    "mode_regimes": "prediction/mode_regimes.py", "mode_influence": "prediction/mode_influence.py", "equivalence": "prediction/equivalence.py", "avinor": "prediction/avinor_weather_links.py", "logs": "console output of the scripts",
+    "mode_regimes": "prediction/mode_regimes.py", "mode_influence": "prediction/mode_influence.py", "equivalence": "prediction/equivalence.py", "hypothesis_links": "prediction/hypothesis_links.py, prediction/snow_check.py, prediction/snow_model.py", "avinor": "prediction/avinor_weather_links.py", "logs": "console output of the scripts",
+    "mode_influence_p90": "prediction/mode_influence.py", "intercity_robustness": "prediction/intercity_robustness.py",
+    "traffic_radius": "prediction/traffic_radius.py", "tt500": "prediction/traffic_radius.py",
+    "train": "prediction/train.py", "niche": "prediction/niche_analysis.py", "traffic_placebo": "prediction/traffic_placebo.py",
+    "links": "prediction/multimodal_links.py", "pipeline_latency": "prediction/pipeline_latency.py",
+    "avinor_late1": "prediction/avinor_weather_links.py", "avinor_late5": "prediction/avinor_weather_links.py",
+    "IZVESTAJ_ZA_MODEL.md": "report written from the results of the same folder",
+    "loadtest_limit10": "prediction/api_loadtest.py", "loadtest_siri_windows": "prediction/api_loadtest.py",
+    "context_ablation_0911": "prediction/context_ablation.py", "zone_sensitivity": "prediction/zone_sensitivity.py", "zone_stop_agg.parquet": "prediction/zone_sensitivity.py",
     "alerts.parquet": "prediction/disruption_features.py", "situations.parquet": "prediction/disruption_features.py",
     "bike_15min.parquet": "prediction/multimodal_links.py", "osl_flights.parquet": "prediction/mode_links_extra.py",
     "winter_combined.parquet": "prediction/winter_links.py", "osl_flights_w0.parquet": "prediction/avinor_weather_links.py", "winter_weather_osl_raw.parquet": "prediction/avinor_weather_links.py",
@@ -47,6 +55,8 @@ def writer_of(rel: Path) -> str:
         return "prediction/train.py"  # the first model run writes its tables straight into prediction/results/
     if rel.name.startswith("osl_flights_w"):
         return "prediction/avinor_weather_links.py"
+    if rel.parts[0].startswith("final_") and len(rel.parts) > 1:  # prediction/run_final.sh: final_<day>/<analysis>/...
+        rel = Path(*rel.parts[1:])
     for name in (rel.parts[0], rel.name):
         if name in WRITER:
             return WRITER[name]

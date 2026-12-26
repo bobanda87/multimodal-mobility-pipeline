@@ -54,15 +54,21 @@ def main() -> None:
     ap.add_argument("--data", default="prediction/data")
     ap.add_argument("--out", default="prediction/results/context_ablation")
     ap.add_argument("--holdout-from", default=None)
+    ap.add_argument("--holdout-to", default=None, help="last test day; later days are not used at all")
+    ap.add_argument("--max-train-rows", type=int, default=4_000_000)
+    ap.add_argument("--max-hold-rows", type=int, default=5_000_000,
+                    help="3000000 with --holdout-from 2026-12-09 --holdout-to 2026-12-11 gives the rows of prediction.ablation")
     ap.add_argument("--shap-rows", type=int, default=100_000)
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     days = sorted(f.stem.removeprefix("features_") for f in Path(args.data).glob("features_*.parquet"))
+    if args.holdout_to:
+        days = [d for d in days if d <= args.holdout_to]
     hold_days = [d for d in days if d >= args.holdout_from] if args.holdout_from else days[-5:]
     train_days = [d for d in days if d not in hold_days]
-    df = train.load(args.data, [(train_days, 4_000_000), (hold_days, 5_000_000)])
-    df = df[df["exp_delay"].notna()].reset_index(drop=True)
+    df = train.load(args.data, [(train_days, args.max_train_rows), (hold_days, args.max_hold_rows)])
+    df = df[df["exp_delay"].notna() & df["local_date"].isin(days)].reset_index(drop=True)  # train.load reads every file
     df["bk_bikes_delta"] = df["bk_bikes"] - df["bk_bikes_prev"]
     hold = df[df["local_date"].isin(hold_days)].reset_index(drop=True)
     rest = df[~df["local_date"].isin(hold_days)].reset_index(drop=True)
@@ -79,6 +85,9 @@ def main() -> None:
     names = list(STEPS)
     rows = []
     for label, mask in regimes(hold).items():
+        if mask.sum() < 1000:  # e.g. no weekend among the test days
+            print(f"\n{label}: {int(mask.sum())} rows, skipped", flush=True)
+            continue
         sub = hold[mask].reset_index(drop=True)
         row = {"regime": label, "n": int(mask.sum()), "mae_entur": float(np.abs(preds["entur"][mask] - sub["target"]).mean())}
         for n in names:
@@ -91,6 +100,24 @@ def main() -> None:
         for prev, cur in zip(["entur"] + names[:-1], names):
             print(f"   {cur:12s} MAE {row[f'mae_{cur}']:7.2f}  vs {prev:10s} {row[f'{cur}_vs_prev']:+.2f} [{row[f'{cur}_lo']:+.2f}, {row[f'{cur}_hi']:+.2f}]", flush=True)
     pd.DataFrame(rows).to_csv(out / "steps_by_regime.csv", index=False)
+
+    # every step against Entur by mode, with the trip bootstrap (step 2 has the inputs of the nightly model)
+    rows = []
+    print("\nBY MODE: each step against Entur", flush=True)
+    for mode in sorted(hold["mode"].dropna().unique()):
+        mask = (hold["mode"] == mode).values
+        sub = hold[mask].reset_index(drop=True)
+        row = {"mode": mode, "n": int(mask.sum()), "trips": int(sub.groupby(metrics.TRIP_KEY).ngroups),
+               "mae_entur": float(np.abs(preds["entur"][mask] - sub["target"]).mean())}
+        for n in names:
+            d = metrics.paired_bootstrap(sub, preds[n][mask], preds["entur"][mask], n_boot=2000)
+            row[f"mae_{n}"] = float(np.abs(preds[n][mask] - sub["target"]).mean())
+            row[f"{n}_vs_entur"], row[f"{n}_lo"], row[f"{n}_hi"] = d["mae_diff"], d["ci_low"], d["ci_high"]
+        rows.append(row)
+        print(f"   {mode:6s} n={row['n']:8d} Entur {row['mae_entur']:7.2f}  " + "  ".join(
+            f"{n.split()[1]} {row[f'mae_{n}']:.2f} ({row[f'{n}_vs_entur']:+.2f} [{row[f'{n}_lo']:+.2f}, {row[f'{n}_hi']:+.2f}])"
+            for n in (names[0], names[2])), flush=True)
+    pd.DataFrame(rows).to_csv(out / "steps_by_mode.csv", index=False)
 
     m, (cols, cats) = models[names[-1]]
     samp = hold.sample(min(args.shap_rows, len(hold)), random_state=0)

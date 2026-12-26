@@ -157,20 +157,7 @@ def make_features(con, lo: float, hi: float, horizons=HORIZONS_S) -> int:
         SELECT datasource, trip_id, dfr, ord, fetched_at, exp_t - aimed AS exp_delay
         FROM c WHERE call_type = 'estimated' AND exp_t IS NOT NULL AND aimed IS NOT NULL""")
 
-    # progress of each trip as it became known: the last recorded stop and its delay
-    con.execute("""
-        CREATE OR REPLACE TEMP TABLE rec AS
-        SELECT datasource, trip_id, dfr, avail, max(ord) AS last_ord,
-               arg_max(act_t - aimed, ord) AS last_delay, arg_max(act_t, ord) AS last_act
-        FROM (SELECT datasource, trip_id, dfr, ord, min(fetched_at) AS avail, any_value(act_t) AS act_t,
-                     any_value(aimed) AS aimed
-              FROM c WHERE call_type = 'recorded' AND act_t IS NOT NULL AND aimed IS NOT NULL
-              GROUP BY datasource, trip_id, dfr, ord)
-        GROUP BY datasource, trip_id, dfr, avail""")
-    con.execute("""
-        CREATE OR REPLACE TEMP TABLE rec2 AS
-        SELECT *, lag(last_delay) OVER (PARTITION BY datasource, trip_id, dfr ORDER BY avail) AS prev_delay FROM rec""")
-
+    trip_progress(con)
     con.execute(f"CREATE OR REPLACE TEMP TABLE routes AS SELECT route_id, try_cast(route_type AS INT) AS rt FROM read_parquet('{REFERENCE}/routes.parquet')")
     h_values = ",".join(f"({int(h)})" for h in horizons)
     con.execute(f"""
@@ -187,24 +174,53 @@ def make_features(con, lo: float, hi: float, horizons=HORIZONS_S) -> int:
         SELECT s2.*, r.last_ord, r.last_delay, r.last_act, r.prev_delay
         FROM s2 ASOF LEFT JOIN rec2 r
           ON s2.datasource = r.datasource AND s2.trip_id = r.trip_id AND s2.dfr = r.dfr AND s2.t_pred >= r.avail""")
-    con.execute("""
+    con.execute(f"""
         CREATE OR REPLACE TEMP TABLE base AS
         SELECT s3.datasource, s3.trip_id, s3.dfr AS data_frame_ref, s3.ord, s3.stop, s3.aimed, s3.t_pred, s3.horizon_s,
                s3.target, s3.exp_delay, s3.last_delay,
                s3.last_delay - s3.prev_delay AS delay_trend,
                s3.ord - s3.last_ord AS stops_ahead,
                s3.t_pred - s3.last_act AS since_last_s,
-               j.line_ref, coalesce(j.mode, CASE WHEN rt.rt IN (3, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209) OR rt.rt BETWEEN 700 AND 716 THEN 'bus'
-                   WHEN rt.rt = 2 OR rt.rt BETWEEN 100 AND 117 THEN 'rail' WHEN rt.rt = 0 OR rt.rt BETWEEN 900 AND 906 THEN 'tram'
-                   WHEN rt.rt = 1 OR rt.rt BETWEEN 400 AND 405 THEN 'metro' WHEN rt.rt = 4 OR rt.rt BETWEEN 1000 AND 1021 THEN 'ferry'
-                   WHEN rt.rt IS NOT NULL THEN 'other' END) AS mode, j.operator_ref, j.direction_ref,
-               extract(hour FROM timezone('Europe/Oslo', to_timestamp(s3.aimed)))::INT AS hour,
-               isodow(timezone('Europe/Oslo', to_timestamp(s3.aimed)))::INT AS dow,
-               strftime(timezone('Europe/Oslo', to_timestamp(s3.aimed)), '%Y-%m-%d') AS local_date
+               j.line_ref, coalesce(j.mode, {MODE_FROM_ROUTE_TYPE}) AS mode, j.operator_ref, j.direction_ref,
+               {calendar_columns('s3.aimed')}
         FROM s3 LEFT JOIN jr j ON s3.datasource = j.datasource AND s3.trip_id = j.trip_id AND s3.dfr = j.dfr
         LEFT JOIN routes rt ON rt.route_id = j.line_ref
         WHERE s3.last_ord IS NULL OR s3.ord > s3.last_ord""")
+    return add_context(con)
 
+
+# mode of a journey whose SIRI data has none, from the GTFS route type of its line (table `routes`, alias rt)
+MODE_FROM_ROUTE_TYPE = """CASE WHEN rt.rt IN (3, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209) OR rt.rt BETWEEN 700 AND 716 THEN 'bus'
+                   WHEN rt.rt = 2 OR rt.rt BETWEEN 100 AND 117 THEN 'rail' WHEN rt.rt = 0 OR rt.rt BETWEEN 900 AND 906 THEN 'tram'
+                   WHEN rt.rt = 1 OR rt.rt BETWEEN 400 AND 405 THEN 'metro' WHEN rt.rt = 4 OR rt.rt BETWEEN 1000 AND 1021 THEN 'ferry'
+                   WHEN rt.rt IS NOT NULL THEN 'other' END"""
+
+
+def calendar_columns(aimed: str) -> str:
+    """hour, dow and local_date of the aimed time (Europe/Oslo)."""
+    return (f"extract(hour FROM timezone('Europe/Oslo', to_timestamp({aimed})))::INT AS hour, "
+            f"isodow(timezone('Europe/Oslo', to_timestamp({aimed})))::INT AS dow, "
+            f"strftime(timezone('Europe/Oslo', to_timestamp({aimed})), '%Y-%m-%d') AS local_date")
+
+
+def trip_progress(con) -> None:
+    """Table rec2: progress of each trip as it became known (from `avail`): the last recorded stop, its delay and the delay before."""
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE rec AS
+        SELECT datasource, trip_id, dfr, avail, max(ord) AS last_ord,
+               arg_max(act_t - aimed, ord) AS last_delay, arg_max(act_t, ord) AS last_act
+        FROM (SELECT datasource, trip_id, dfr, ord, min(fetched_at) AS avail, any_value(act_t) AS act_t,
+                     any_value(aimed) AS aimed
+              FROM c WHERE call_type = 'recorded' AND act_t IS NOT NULL AND aimed IS NOT NULL
+              GROUP BY datasource, trip_id, dfr, ord)
+        GROUP BY datasource, trip_id, dfr, avail""")
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE rec2 AS
+        SELECT *, lag(last_delay) OVER (PARTITION BY datasource, trip_id, dfr ORDER BY avail) AS prev_delay FROM rec""")
+
+
+def add_context(con) -> int:
+    """From table `base`: stop position, weather, traffic and bikes as of t_pred -> table `features`; returns its row count."""
     _add_stops(con)
     _add_weather(con)
     _add_traffic(con)
@@ -315,11 +331,12 @@ def main() -> None:
                                    "e.g. 2026-11-15T10:00; default: now")
     ap.add_argument("--out", default=str(Path(__file__).parent / "data"))
     ap.add_argument("--memory", default="9GB")
+    ap.add_argument("--threads", type=int, default=6, help="fewer threads need less memory per join")
     args = ap.parse_args()
     until = datetime.fromisoformat(args.until).replace(tzinfo=OSLO) if args.until else datetime.now(OSLO)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    con = connect(memory_limit=args.memory)
+    con = connect(memory_limit=args.memory, threads=args.threads)
     day = _local_midnight(args.start)
     while day < _local_midnight(args.end):
         nxt = _local_midnight((day + timedelta(days=1)).strftime("%Y-%m-%d"))

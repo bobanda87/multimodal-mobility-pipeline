@@ -58,6 +58,8 @@ def alerts_table(days: list[str], cache: Path) -> pd.DataFrame:
             rows.append({"entity_id": r.entity_id, "trip_id": e.get("trip_id"), "stop_id": e.get("stop_id"),
                          "route_id": e.get("route_id"), "st": r.st, "en": r.en, "first_seen": r.first_seen, "header": r.header})
     out = pd.DataFrame(rows)
+    for c in ("st", "en", "first_seen"):  # ints mixed with None are object columns, which DuckDB reads as VARCHAR
+        out[c] = pd.to_numeric(out[c], errors="coerce")
     out["en"] = out["en"].where(out["en"] < 4e9, 4e9)
     out.to_parquet(cache)
     return out

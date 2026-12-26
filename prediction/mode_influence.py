@@ -97,6 +97,20 @@ def ci(boot: np.ndarray) -> tuple[float, float]:
     return float(np.nanquantile(boot, 0.025)), float(np.nanquantile(boot, 0.975))
 
 
+RUSH_Q = np.r_[28:40, 60:72]      # 07:00-09:45 and 15:00-17:45
+
+
+def part_of_day(X: dict[str, np.ndarray], weekend: np.ndarray) -> dict[str, dict[str, np.ndarray]]:
+    """The same raw series, but only the cells of one part of the week (other cells set to missing), so that the lags and the
+    lead asymmetry can be read separately for the weekday rush hours, the other weekday hours and the weekend."""
+    rush = np.zeros(96, bool)
+    rush[RUSH_Q] = True
+    parts = {"part of day: weekday rush": (~weekend[:, None]) & rush[None, :],
+             "part of day: weekday other (6-22)": (~weekend[:, None]) & ~rush[None, :],
+             "part of day: weekend (6-22)": weekend[:, None] & np.ones(96, bool)[None, :]}
+    return {name: {m: np.where(mask, X[m], np.nan) for m in MODES} for name, mask in parts.items()}
+
+
 def lag_analysis(M: dict[str, dict[str, np.ndarray]], W: np.ndarray):
     lag_rows, asym_rows = [], []
     for design, mats in M.items():
@@ -175,10 +189,10 @@ def day_mean_effect(vals: np.ndarray, days: np.ndarray, W: np.ndarray):
     return est, *ci(bt), int(n.sum())
 
 
-def event_study(R, X, weekend, W, rng, day_control: bool):
+def event_study(R, X, weekend, W, rng, day_control: bool, pct: float = 0.95):
     rows, prof_rows = [], []
     for a, b in permutations(MODES, 2):
-        thr = float(np.nanquantile(R[a], 0.95))
+        thr = float(np.nanquantile(R[a], pct))
         eps = episodes(R[a], thr)
         if len(eps) < 5:
             continue
@@ -240,6 +254,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default="prediction/data")
     ap.add_argument("--out", default="prediction/results/mode_influence")
+    ap.add_argument("--episode-pct", type=float, default=0.95,
+                    help="an episode of A: at least two quarters above this percentile of A's excess delay (0.90 = milder, more episodes)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -252,6 +268,10 @@ def main() -> None:
 
     M = {"raw, day level kept (main)": {m: X[m] for m in MODES},
          "inside the day (sensitivity)": {m: day_demean(X[m]) for m in MODES}}
+    M.update(part_of_day(X, weekend))
+    # a different test, not the main design: each series minus the mean of the same (day type, hour) on the other days
+    M["daily rhythm removed (check)"] = R
+    M.update({f"daily rhythm removed (check), {k.removeprefix('part of day: ')}": v for k, v in part_of_day(R, weekend).items()})
     lags, asym = lag_analysis(M, W)
     m = asym["design"] == "raw, day level kept (main)"
     asym["survives_fdr"] = False
@@ -262,12 +282,12 @@ def main() -> None:
     print("\nLAG 0 AND LEAD ASYMMETRY (A leads B minus B leads A, mean r over 15..60 min)")
     print(asym.round(3).to_string(index=False), flush=True)
 
-    ev, prof = event_study(R, X, weekend, W, np.random.default_rng(0), day_control=False)
+    ev, prof = event_study(R, X, weekend, W, np.random.default_rng(0), day_control=False, pct=args.episode_pct)
     ev.to_csv(out / "events.csv", index=False)
     prof.to_csv(out / "event_profile.csv", index=False)
     print("\nEVENT STUDY (main): delay of B (s) during the episodes of A, against the same hours of the other days of the same type")
     print(ev.round(3).to_string(index=False))
-    ev2, prof2 = event_study(R, X, weekend, W, np.random.default_rng(0), day_control=True)
+    ev2, prof2 = event_study(R, X, weekend, W, np.random.default_rng(0), day_control=True, pct=args.episode_pct)
     ev2.to_csv(out / "events_same_day_control.csv", index=False)
     prof2.to_csv(out / "event_profile_same_day_control.csv", index=False)
     print("\nEVENT STUDY (sensitivity): against the other quarters of the same day")
