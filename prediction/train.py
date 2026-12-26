@@ -50,7 +50,10 @@ PARAMS = dict(objective="l1", learning_rate=0.05, n_estimators=2000, num_leaves=
 
 def load(data_dir: str, caps: list[tuple[list[str], int]] | None = None) -> pd.DataFrame:
     """All features_*.parquet of data_dir. caps = [(days, max_rows)]: a group of days that has more rows than max_rows
-    keeps a share of its trips (chosen by a hash of the trip, so a kept trip is whole), so that the table fits in memory."""
+    keeps a share of its trips, so that the table fits in memory. A trip is chosen by a hash of the journey and its
+    operating day, so a kept trip is whole and each day keeps different journeys. (Until 2026-12-26 the hash was of
+    trip_id alone; the same timetabled journey has the same trip_id on most days, so every day kept the same share of
+    journeys and a 32-day window saw only about 12 % of the distinct journeys.)"""
     files = sorted(Path(data_dir).glob("features_*.parquet"))
     if not files:
         raise SystemExit(f"no features_*.parquet in {data_dir}; run prediction.build_dataset first")
@@ -62,7 +65,8 @@ def load(data_dir: str, caps: list[tuple[list[str], int]] | None = None) -> pd.D
             percent[f] = max(1, min(100, int(100 * max_rows / max(total, 1))))
     parts = []
     for f in files:
-        where = f" WHERE hash(trip_id) % 100 < {percent[f]}" if percent.get(f, 100) < 100 else ""
+        where = (f" WHERE hash(trip_id || '|' || coalesce(data_frame_ref, '')) % 100 < {percent[f]}"
+                 if percent.get(f, 100) < 100 else "")
         parts.append(duckdb.sql(f"SELECT * FROM read_parquet('{f}'){where}").df())
     df = pd.concat(parts, ignore_index=True) if len(parts) > 1 else parts[0]
     return df.sort_values("aimed").reset_index(drop=True)

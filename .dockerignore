@@ -1,0 +1,12 @@
+# Build context of the API, normalizer and prediction images is the repository root: keep data, results and secrets out
+.git
+.venv
+.env
+.env.*
+**/__pycache__
+**/.aws-sam
+prediction/data
+prediction/data_old_*
+prediction/results
+PAPER_REVISION_PLAN*
+PREDICTION_PLAN*
