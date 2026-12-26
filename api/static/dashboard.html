@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Контролна табла урбане мобилности</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: Arial, Helvetica, sans-serif; background: #f7f8fa; color: #222; min-height: 100vh; }
@@ -77,15 +79,17 @@
   .two { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
   .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .map h3, .jobs h3 { font-size: 13px; font-weight: bold; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
-  .map .mapbox { position: relative; height: 250px; }
-  .map svg { width: 100%; height: 100%; display: block; }
+  .map .mapbox { position: relative; height: 320px; }
+  .map .lmap { position: absolute; inset: 0; border-radius: 6px; overflow: hidden; background: #f2f2ef; z-index: 0; }
+  .map .lmap .leaflet-interactive { cursor: crosshair; }
+  .map .lmap .leaflet-tile-pane { filter: grayscale(1) brightness(1.08) contrast(.85); }
+  .map .leaflet-control-attribution { font-size: 9.5px; }
   .map .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
-              font-size: 12px; color: #8a949e; padding: 0 16px; }
-  .map rect, .map path.cell { cursor: crosshair; }
+              font-size: 12px; color: #6f7a85; padding: 0 16px; z-index: 1000; background: rgba(247,248,250,.8); border-radius: 6px; }
   .lg { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; color: #555; margin-top: 6px; align-items: center; }
   .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
   .grad { display: inline-block; width: 90px; height: 10px; border-radius: 2px; vertical-align: -1px;
-          background: linear-gradient(90deg, #e8f0f4, #2f6f8f); margin: 0 4px; }
+          background: linear-gradient(90deg, #c8dde8, #1f5a78); margin: 0 4px; }
   .linkbtn { background: none; border: 0; color: #2f6f8f; cursor: pointer; font-size: 11.5px; font-weight: normal; }
   .linkbtn:hover { text-decoration: underline; }
   .linkbtn:disabled { color: #aab3bc; cursor: default; text-decoration: none; }
@@ -234,19 +238,20 @@
         <div class="map">
           <h3><span>Активност ЈП по зонама (1 × 1 km)</span></h3>
           <div class="ind-sub" id="m1sub"></div>
-          <div class="mapbox"><svg id="m1"></svg><div class="msg" id="m1msg">Учитава се…</div></div>
+          <div class="mapbox"><div class="lmap" id="m1"></div><div class="msg" id="m1msg">Учитава се…</div></div>
           <div class="lg"><span>ниска<span class="grad"></span>висока</span><span class="muted" id="m1range"></span></div>
         </div>
         <div class="map">
           <h3><span>Жаришта кашњења (LISA)</span><button class="linkbtn" id="lisaRerun">↻ поново</button></h3>
           <div class="ind-sub" id="m2sub"></div>
-          <div class="mapbox"><svg id="m2"></svg><div class="msg" id="m2msg">Учитава се…</div></div>
+          <div class="mapbox"><div class="lmap" id="m2"></div><div class="msg" id="m2msg">Учитава се…</div></div>
           <div class="lg">
             <span><span class="sw" style="background:#c0392b"></span>High-High</span>
             <span><span class="sw" style="background:#2e6db4"></span>Low-Low</span>
             <span><span class="sw" style="background:#f1a7a0"></span>High-Low</span>
             <span><span class="sw" style="background:#a9c8ec"></span>Low-High</span>
             <span><span class="sw" style="background:#e4e6e9"></span>није значајно</span>
+            <span><span class="sw" style="border:1px dashed #8a949e"></span>без кашњења</span>
           </div>
         </div>
       </div>
@@ -597,52 +602,73 @@ function drawSeries(c, data, start, end) {
 }
 
 // ---------------------------------------------------------------- zone maps
-function projector(features, svg) {
-  const box = svg.parentNode, W = box.clientWidth, H = box.clientHeight;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, lat = 0, n = 0;
-  features.forEach(f => f.geometry.coordinates[0].forEach(([x, y]) => {
-    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); lat += y; n++;
-  }));
-  const k = Math.cos((lat / n) * Math.PI / 180);       // equirectangular, true scale at the city's latitude
-  const sx = (maxX - minX) * k, sy = maxY - minY, s = Math.min((W - 8) / sx, (H - 8) / sy);
-  const ox = (W - sx * s) / 2, oy = (H - sy * s) / 2;
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  return ([x, y]) => [ox + (x - minX) * k * s, oy + (maxY - y) * s];
+// Leaflet over the OpenStreetMap basemap, greyed in CSS so the zone colours stay readable; both maps show the same zones, so they pan and zoom together
+const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
+const MAPS = {};
+let mapSync = false;
+function getMap(id) {
+  if (MAPS[id]) return MAPS[id];
+  if (!window.L) return null;
+  const map = L.map(id, { scrollWheelZoom: false, zoomSnap: 0.25 });
+  map.attributionControl.setPrefix(false);
+  L.tileLayer(TILES, { attribution: TILE_ATTR, maxZoom: 19 }).addTo(map);
+  // the wheel zooms only after a click on the map, so scrolling the page does not zoom it
+  map.on("click", () => map.scrollWheelZoom.enable());
+  map.getContainer().addEventListener("mouseleave", () => map.scrollWheelZoom.disable());
+  map.on("move", () => {
+    if (mapSync) return;
+    mapSync = true;
+    for (const k in MAPS) if (k !== id && MAPS[k].shown) MAPS[k].map.setView(map.getCenter(), map.getZoom(), { animate: false });
+    mapSync = false;
+  });
+  return MAPS[id] = { map, layer: null, fitted: "", shown: false };
 }
-function cellPath(f, P) { return f.geometry.coordinates[0].map((c, i) => (i ? "L" : "M") + P(c).map(v => v.toFixed(1)).join(" ")).join(" ") + "Z"; }
-const mix = t => { const a = [232, 240, 244], b = [47, 111, 143]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`; };
+function clearCells(id) { const m = MAPS[id]; if (m && m.layer) { m.layer.remove(); m.layer = null; } }
+// activity ramp, one hue light -> dark; the light end is strong enough to show on the basemap
+const mix = t => { const a = [200, 221, 232], b = [31, 90, 120]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`; };
 
-function drawCells(svg, features, fill, tipHtml) {
-  const P = projector(features, svg);
-  svg.innerHTML = features.map((f, i) => `<path class="cell" data-i="${i}" d="${cellPath(f, P)}" fill="${fill(f)}" stroke="#fff" stroke-width="1.5"/>`).join("");
-  svg.onmousemove = ev => {
-    const i = ev.target.dataset && ev.target.dataset.i;
-    if (i == null) return hideTip();
-    showTip(ev, tipHtml(features[+i]));
-  };
-  svg.onmouseleave = hideTip;
+function drawCells(id, features, style, tipHtml) {
+  const m = getMap(id), msg = $(id + "msg");
+  if (!m) { msg.style.display = "flex"; msg.textContent = "Библиотека за мапу (Leaflet) није учитана: проверите интернет везу."; return; }
+  clearCells(id);
+  m.layer = L.geoJSON({ type: "FeatureCollection", features }, {
+    style: f => Object.assign({ color: "#ffffff", weight: 1, opacity: 0.9, fillOpacity: 0.6 }, style(f)),
+    onEachFeature: (f, lyr) => {
+      lyr.on("mousemove", e => showTip(e.originalEvent, tipHtml(f)));
+      lyr.on("mouseout", hideTip);
+    },
+  }).addTo(m.map);
+  m.map.invalidateSize();
+  if (m.fitted !== state.city) {
+    const other = Object.values(MAPS).find(o => o !== m && o.shown && o.fitted === state.city);
+    if (other) m.map.setView(other.map.getCenter(), other.map.getZoom(), { animate: false });
+    else m.map.fitBounds(m.layer.getBounds(), { padding: [8, 8] });
+    m.fitted = state.city;
+  }
+  m.shown = true;
 }
 
 async function refreshZones(gen) {
-  const svg = $("m1"), msg = $("m1msg");
+  const msg = $("m1msg");
   const { start, end } = currentRange();
   let fc;
   try {
     fc = await api(`/zones/transit_activity?city=${state.city}&start=${iso(start)}&end=${iso(end)}`);
   } catch (e) {
     if (gen !== state.gen) return;
-    msg.style.display = "flex"; msg.textContent = "Грешка: " + e.message; svg.innerHTML = ""; return;
+    msg.style.display = "flex"; msg.textContent = "Грешка: " + e.message; clearCells("m1"); return;
   }
   if (gen !== state.gen) return;
   state.zones = fc;
   const feats = fc.features;
-  if (!feats.length) { msg.style.display = "flex"; msg.textContent = "Нема зона за овај град."; svg.innerHTML = ""; return; }
+  if (!feats.length) { msg.style.display = "flex"; msg.textContent = "Нема зона за овај град."; clearCells("m1"); return; }
   msg.style.display = "none";
   const max = Math.max(...feats.map(f => f.properties.value || 0));
   const hours = (end - start) / 3600e3;
   $("m1sub").textContent = `${feats.length} зона са ≥ 15 стајалишта · пролазака у периоду`;
   $("m1range").textContent = `0 – ${num(max)} пролазака (лог. скала)`;
-  drawCells(svg, feats, f => mix(max > 0 ? Math.log1p(f.properties.value || 0) / Math.log1p(max) : 0),
+  drawCells("m1", feats, f => ({ fillColor: mix(max > 0 ? Math.log1p(f.properties.value || 0) / Math.log1p(max) : 0) }),
     f => `<b>${num(f.properties.value)}</b> пролазака (${num((f.properties.value || 0) / hours / 60, 1)} / мин)<br>`
       + `<span class="t">зона ${esc(f.id)} · ${f.properties.n_units} стајалишта</span>`);
   if (state.lisaResult && state.lisaResult.key === state.lisaKey) drawLisa(state.lisaResult.data);
@@ -663,7 +689,7 @@ async function runLisa(force) {
   state.lisaKey = key; state.lastLisa = Date.now();
   const msg = $("m2msg"), btn = $("lisaRerun");
   btn.disabled = true;
-  if (!(state.lisaResult && state.lisaResult.key === key)) { $("m2").innerHTML = ""; msg.style.display = "flex"; }
+  if (!(state.lisaResult && state.lisaResult.key === key)) { clearCells("m2"); msg.style.display = "flex"; }
   msg.innerHTML = `<span><span class="spin"></span>Рачуна се Moran's I (999 пермутација)…</span>`;
   $("m2sub").textContent = "";
   try {
@@ -675,23 +701,25 @@ async function runLisa(force) {
     drawLisa(state.lisaResult.data);
   } catch (e) {
     if (key !== state.lisaKey) return;
-    $("m2").innerHTML = ""; msg.style.display = "flex"; msg.textContent = "Грешка: " + e.message;
+    clearCells("m2"); msg.style.display = "flex"; msg.textContent = "Грешка: " + e.message;
   } finally {
     if (key === state.lisaKey) btn.disabled = false;
   }
 }
 
 function drawLisa(r) {
-  const svg = $("m2"), msg = $("m2msg");
+  const msg = $("m2msg");
   if (!state.zones) return;
   if (!r.local) {
-    svg.innerHTML = ""; msg.style.display = "flex"; msg.textContent = note(r.note) || "Нема резултата."; $("m2sub").textContent = ""; return;
+    clearCells("m2"); msg.style.display = "flex"; msg.textContent = note(r.note) || "Нема резултата."; $("m2sub").textContent = ""; return;
   }
   msg.style.display = "none";
   const byId = Object.fromEntries(r.local.map(l => [l.zone_id, l]));
   const c = r.clusters;
   $("m2sub").textContent = `Moran's I = ${num(r.I, 3)}, p = ${pval(r.p_sim)} · ${r.n_zones} зона · HH ${c.HH}, LL ${c.LL}, HL ${c.HL}, LH ${c.LH}`;
-  drawCells(svg, state.zones.features, f => byId[f.id] ? LISA_COLOR[byId[f.id].cluster] : "#f4f5f7",
+  drawCells("m2", state.zones.features, f => { const l = byId[f.id];
+      return !l ? { fillOpacity: 0, color: "#8a949e", weight: 0.6, opacity: 0.6, dashArray: "2 3" }
+        : l.cluster === "ns" ? { fillColor: "#9aa3ad", fillOpacity: 0.22 } : { fillColor: LISA_COLOR[l.cluster], fillOpacity: 0.7 }; },
     f => { const l = byId[f.id]; return l
       ? `<b>${LISA_NAME[l.cluster]}</b> · кашњење ${num(l.value, 0)} s<br><span class="t">локални I ${num(l.local_I, 2)}, p = ${pval(l.p_sim)} · ${esc(f.id)}</span>`
       : `без кашњења у периоду<br><span class="t">${esc(f.id)}</span>`; });

@@ -53,6 +53,8 @@ such as `prediction/api_loadtest.py`, but are not in the docs.
 
 `GET /app` (no key) serves `api/static/dashboard.html`, the client application for monitoring: source health,
 indicators of the chosen city and period, the activity zones and the LISA delay hotspots, and the three analysis jobs.
+The two zone maps are Leaflet maps over OpenStreetMap tiles (greyed, so the zone colours stay readable) and pan and
+zoom together; Leaflet comes from unpkg and the tiles from tile.openstreetmap.org, so the browser needs internet access.
 The page asks for the API key once and keeps it in the browser (localStorage); every request it sends carries the key
 in `X-API-Key`. City, period, step and refresh interval are in the URL (`/app#city=bergen&h=6&bucket=minute&refresh=60`).
 Besides the last 1, 6 or 24 hours, *Изабрани интервал* picks a day in a calendar built from `GET /availability`
