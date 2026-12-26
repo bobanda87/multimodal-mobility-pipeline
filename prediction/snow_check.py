@@ -1,7 +1,8 @@
 """
 Is the link "precipitation in frost -> bus delay" (hypothesis_links.py) real? Checks on the same station-hours (all of Norway):
 drop every single day / the five heaviest days / every operator; the weather of another day (placebo); dose; signed Entur error.
-Reference: dry hours at <= 0.5 C of the same station, day type and hour. Precipitation type is not measured: <= 0.5 C is a proxy for snow.
+Reference: dry hours at <= 0.5 C of the same station, day type and hour (the locked design). Every check is repeated raw (same
+station, any hour), rows "raw (same station): ...". Precipitation type is not measured: <= 0.5 C is a proxy for snow.
 
   PYTHONPATH=. .venv/bin/python -W ignore -m prediction.snow_check --out prediction/results/final_2026-12-10/hypothesis_links
 """
@@ -107,6 +108,28 @@ def main():
         ok = (h.precip < .05) | (h.temp > 1)      # the day itself is not snowy
         h = h[ok].reset_index(drop=True)
         rec(f"placebo: weather {sh:+d} days, own day not snowy", h, (h.p2 >= .1) & (h.t2 <= .5), (h.p2 < .05) & (h.t2 <= .5), "delay")
+        rec(f"raw (same station): placebo: weather {sh:+d} days, own day not snowy", h, (h.p2 >= .1) & (h.t2 <= .5), (h.p2 < .05) & (h.t2 <= .5), "delay", keys=RAW)
+    # the same checks compared inside the same station only (raw)
+    R = "raw (same station): "
+    for lo, hi in ((.1, .5), (.5, 1), (1, 2), (2, 30)):
+        rec(f"{R}dose {lo}-{hi} mm/h", g, cold & (g.precip >= lo) & (g.precip < hi), dry, "delay", keys=RAW)
+    for lo, hi in ((-30, -5), (-5, -2), (-2, .5), (.5, 2), (2, 12)):
+        t = (g.temp > lo) & (g.temp <= hi)
+        rec(f"{R}air temperature {lo}..{hi} C, wet vs dry", g, t & (g.precip >= .1), t & (g.precip < .05), "delay", keys=RAW)
+    for y in ("entur_bias", "entur_mae"):
+        rec(f"{R}Entur {y}", g, sn, dry, y, keys=RAW)
+    rec(f"{R}rain > 1 C, delay", g, warm & (g.precip >= .1), warm & (g.precip < .05), "delay", keys=RAW)
+    l1 = {d: effect(g[g.day != d].reset_index(drop=True), sn[g.day != d].reset_index(drop=True), dry[g.day != d].reset_index(drop=True), "delay", days, False, keys=RAW) for d in days}
+    print(f"{R}leave one day out:", round(min(l1.values()), 1), round(max(l1.values()), 1), min(l1, key=l1.get))
+    for k in (3, 5):
+        m = ~g.day.isin(cnt.index[:k])
+        rec(f"{R}without the {k} days with most cells", g[m].reset_index(drop=True), sn[m].reset_index(drop=True), dry[m].reset_index(drop=True), "delay", keys=RAW)
+    for per, m in (("15.11-30.11", g.day <= "2026-11-30"), (f"1.12-{last}", g.day > "2026-11-30")):
+        rec(f"{R}period {per}", g[m].reset_index(drop=True), sn[m].reset_index(drop=True), dry[m].reset_index(drop=True), "delay", keys=RAW)
+    for d in g.datasource.value_counts().index[:14]:
+        m = g.datasource == d
+        if sn[m].sum() > 40:
+            rec(f"{R}operator {d}", g[m].reset_index(drop=True), sn[m].reset_index(drop=True), dry[m].reset_index(drop=True), "delay", keys=RAW)
     pd.DataFrame(rows).to_csv(out / "snow_check.csv", index=False)
 
 

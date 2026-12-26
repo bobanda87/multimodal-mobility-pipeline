@@ -13,7 +13,7 @@ shows some correlation. Only what Oslo explains beyond what Trondheim explains i
 intervals by bootstrapping whole days. Lags are in 30 minutes:
 > 0 means the city leads (the far vehicle is read later).
 
-The last part does the same for flights: delay of departures and arrivals of Oslo Gardermoen (OSL) against the Oslo city
+The last part does the same for flights (raw, and with the daily rhythm removed as a check, city_to_flights_rhythm.csv): delay of departures and arrivals of Oslo Gardermoen (OSL) against the Oslo city
 delay (city leads by 0 .. 2 h, flights lead by up to 1 h). The mechanism is weak (the same snow delays both), so a link
 here is mostly shared cause.
 
@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from prediction.mode_links_extra import osl_flights
-from prediction.multimodal_links import BBOX, corr_ci, local_time
+from prediction.multimodal_links import BBOX, corr_ci, local_time, rhythm_removed, rhythm_slot
 
 BIN = 1800
 FAR_KM = 100
@@ -93,6 +93,15 @@ def main() -> None:
     fres.to_csv(out / "city_to_flights.csv", index=False)
     print("\nOSLO CITY DELAY vs OSL flight delay")
     print(fres.round(3).to_string(index=False))
+    # check, not the main design: both series minus their mean of the same day type and half hour on the other days
+    cr = rhythm_removed(wide["city"], ["delay"], rhythm_slot(wide["city"], half_hour=True))
+    fr = rhythm_removed(fl, ["flight_delay"], rhythm_slot(fl, half_hour=True))
+    rows = [{"pair": "city -> flights | daily rhythm removed (check)", "city_leads_by_min": lag * 30, **lagged(cr, fr, lag, "delay", "flight_delay")}
+            for lag in range(-2, 5)]
+    rres = pd.DataFrame(rows)
+    rres.to_csv(out / "city_to_flights_rhythm.csv", index=False)
+    print("\nOSLO CITY DELAY vs OSL flight delay, daily rhythm removed (check)")
+    print(rres.round(3).to_string(index=False))
 
 
 if __name__ == "__main__":

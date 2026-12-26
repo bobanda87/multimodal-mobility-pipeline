@@ -6,9 +6,11 @@ before the run, all of them reported whatever the result).
   H2  alignment    weather stations: correlation of simultaneous readings by distance (is the nearest station a fair proxy?);
                    road travel time vs the delay of buses at the same stop, correctly timed and shifted by hours (does the time join matter?)
   H3  weather_no   precipitation and frost vs the delay of buses in ALL of Norway, by the station nearest to the stop: many more wet
-                   days than Oslo alone. Compared inside the same station (raw), and also inside the same station x day type x hour (matched)
+                   days than Oslo alone. Compared inside the same station (raw), and also inside the same station x day type x hour (matched;
+                   the locked design of the snow test). Regimes, rail, share late, p90 and the Entur error are given both ways
   H4  corridor     bus - tram comovement in Oslo (trams share streets); congestion vs
-                   the delay of road modes and of rail modes (difference tested)
+                   the delay of road modes and of rail modes (difference tested); raw is the main design, the same with the
+                   daily rhythm removed (mean of the same day type and hour on the other days) is a labelled check
   H5  chronic      is the ranking of lines and stops by delay the same in two separate halves of the period?
   H5  along        how the delay grows along a trip, per mode and part of the week
   H6  persistence  the last known delay vs the delay 5 / 15 / 30 minutes ahead; the size of the Entur error vs precipitation
@@ -28,6 +30,7 @@ import pandas as pd
 
 from prediction.fdr_correction import approx_p, bh_q
 from prediction.mode_regimes import panel
+from prediction.multimodal_links import rhythm_removed, rhythm_slot
 
 NB = 2000
 SPLIT = "2026-12-05"
@@ -141,6 +144,14 @@ def weather_no(F):
         run(bus, ex, ref, "late3", True, f"bus | Norway | {cn} | share late >3 min (pp)", unit="pp")
         run(bus, ex, ref, "p90", True, f"bus | Norway | {cn} | 90th percentile of delay")
         run(bus, ex, ref, "entur_mae", True, f"H6: bus | Norway | {cn} | Entur absolute error (s)", headline=True)
+    # the same rows compared inside the same station only (raw); not headline, so the FDR family is unchanged
+    for cn, (ex, ref) in conds.items():
+        run((g["mode"] == "rail").values, ex, ref, "delay", False, f"rail | Norway | {cn} | raw")
+        for rn, rm in {"weekday rush": g.rush, "weekday other": ~g.rush & (g.we == 0), "weekend": g.we == 1}.items():
+            run(bus & rm, ex, ref, "delay", False, f"bus | Norway, {rn} | {cn} | raw")
+        run(bus, ex, ref, "late3", False, f"bus | Norway | {cn} | share late >3 min (pp), raw", unit="pp")
+        run(bus, ex, ref, "p90", False, f"bus | Norway | {cn} | 90th percentile of delay, raw")
+        run(bus, ex, ref, "entur_mae", False, f"H6: bus | Norway | {cn} | Entur absolute error (s), raw")
 
 
 # ---------------------------------------------------------------- H4
@@ -160,17 +171,22 @@ def corridor(F, days):
         AND stop_lat BETWEEN 59.8 AND 60.0 AND stop_lon BETWEEN 10.5 AND 11.0 AND mode IN ('bus','tram') GROUP BY 1 HAVING count(*) >= 10""").df()
     g["day"] = g["day"].astype(str).str[:10]
     g = g.merge(tt, on="bin", how="left")
-    g = g[g.hour.between(6, 21)]
+    # check, not the main design: every series minus its mean of the same day type and hour on the other days
+    gr = rhythm_removed(g, ["tt", "bus", "tram", "metro", "rail"], rhythm_slot(g))
+    keep = g.hour.between(6, 21)
+    g, gr = g[keep], gr[keep]
     rush = (g.dow < 5) & (g.hour.between(7, 9) | g.hour.between(15, 17))
-    for rn, m in {"all": np.ones(len(g), bool), "weekday rush": rush, "weekday other": (g.dow < 5) & ~rush, "weekend": g.dow >= 5}.items():
-        B = {}
-        f = g[m]
-        for md in ["bus", "tram", "metro", "rail"]:
-            S = day_stats(f.tt.values, f[md].values, f.day, days)
-            B[md] = (r_sum(S.sum(0))[0], corr("H4", "congestion", f"road travel time ratio vs {md} delay | {rn}", S, days, headline=rn == "all"))
-        e = np.mean([B["bus"][0], B["tram"][0]]) - np.mean([B["metro"][0], B["rail"][0]])
-        b = (B["bus"][1] + B["tram"][1]) / 2 - (B["metro"][1] + B["rail"][1]) / 2
-        add("H4", "congestion", f"DIFFERENCE road modes - rail modes | {rn}", e, *np.nanquantile(b, [.025, .975]), headline=rn == "all")
+    for tag, frame in (("", g), (" | daily rhythm removed (check)", gr)):
+        for rn, m in {"all": np.ones(len(g), bool), "weekday rush": rush, "weekday other": (g.dow < 5) & ~rush, "weekend": g.dow >= 5}.items():
+            B = {}
+            f = frame[m]
+            head = rn == "all" and not tag
+            for md in ["bus", "tram", "metro", "rail"]:
+                S = day_stats(f.tt.values, f[md].values, f.day, days)
+                B[md] = (r_sum(S.sum(0))[0], corr("H4", "congestion", f"road travel time ratio vs {md} delay | {rn}{tag}", S, days, headline=head))
+            e = np.mean([B["bus"][0], B["tram"][0]]) - np.mean([B["metro"][0], B["rail"][0]])
+            b = (B["bus"][1] + B["tram"][1]) / 2 - (B["metro"][1] + B["rail"][1]) / 2
+            add("H4", "congestion", f"DIFFERENCE road modes - rail modes | {rn}{tag}", e, *np.nanquantile(b, [.025, .975]), headline=head)
 
 
 

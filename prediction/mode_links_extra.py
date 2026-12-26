@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from api import files
-from prediction.multimodal_links import BBOX, BIN_S, corr_ci, demean, local_time
+from prediction.multimodal_links import BBOX, BIN_S, corr_ci, demean, local_time, rhythm_removed, rhythm_slot
 from prediction.s3db import connect
 
 HUB_RADIUS_KM = 0.3
@@ -91,7 +91,8 @@ def osl_flights(days: list[str], cache: Path) -> pd.DataFrame:
     return df
 
 
-def flight_links(data: str, flights: pd.DataFrame) -> pd.DataFrame:
+def flight_links(data: str, flights: pd.DataFrame, rhythm: bool = False) -> pd.DataFrame:
+    """rhythm=True (check, not the main design): every series minus its mean of the same day type and half hour on the other days."""
     bin30 = 1800
     pt = duckdb.sql(f"""
         SELECT mode, (aimed // {bin30})::BIGINT AS b, avg(target) AS delay, count(*) AS n
@@ -106,7 +107,7 @@ def flight_links(data: str, flights: pd.DataFrame) -> pd.DataFrame:
         g = pt[(pt["mode"] == mode) & (pt["n"] >= 5)].merge(fl[fl["flights"] >= 3], on="b").reset_index(drop=True)
         t = local_time(g["b"] * bin30)
         g = g.join(t)
-        d = g
+        d = rhythm_removed(g, ["delay", "flight_delay", "late_share"], rhythm_slot(g, half_hour=True)) if rhythm else g
         for lag in range(-2, 5):  # lag > 0: the vehicles are read `lag` half hours after the flights
             ptd = pd.DataFrame({"b": g["b"] - lag, "p": d["delay"].values})
             m = d[["b", "flight_delay", "late_share", "day"]].merge(ptd, on="b")
@@ -132,6 +133,10 @@ def main() -> None:
     f.to_csv(out / "flight_links.csv", index=False)
     print("\nFLIGHTS: delay of OSL flights vs delay of rail and buses within 3 km of the airport")
     print(f.round(4).to_string(index=False))
+    fr = flight_links(args.data, osl_flights(days, Path(args.data) / "osl_flights.parquet"), rhythm=True).assign(design="daily rhythm removed (check)")
+    fr.to_csv(out / "flight_links_rhythm.csv", index=False)
+    print("\nFLIGHTS, daily rhythm removed (check)")
+    print(fr.round(4).to_string(index=False))
 
 
 if __name__ == "__main__":

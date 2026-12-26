@@ -10,6 +10,10 @@ Regimes: weekday rush hours (7-9, 15-17), weekday other hours (6-22), weekend (6
   weather      the effect of rain (>= 0.1 mm/h) and of freezing air (<= 0.5 C) on the delay of each mode and on bike
                rentals, per regime: difference to the other bins of the same regime, bootstrap over days.
 
+The raw numbers are the main design (comovement.csv, weather_by_regime.csv; FDR and equivalence read only these). Check,
+not the main design: the same with the daily rhythm removed from the delays and rentals (each minus its mean of the same
+day type and hour on the other days; the weather that defines a condition is left raw): *_rhythm.csv.
+
   PYTHONPATH=. .venv/bin/python -m prediction.mode_regimes --data prediction/data --out prediction/results/mode_regimes
 """
 import argparse
@@ -20,7 +24,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from prediction.multimodal_links import BBOX, BIN_S, corr_ci, load_bikes, local_time
+from prediction.multimodal_links import BBOX, BIN_S, corr_ci, load_bikes, local_time, rhythm_removed, rhythm_slot
 from prediction.winter_links import effect_ci
 
 MODES = ["bus", "tram", "metro", "rail"]
@@ -54,15 +58,13 @@ def regime_masks(g: pd.DataFrame) -> dict[str, np.ndarray]:
             "weekend (6-22)": (~weekday & day).values, "rain": (g["precip"] >= 0.1).values, "dry": (g["precip"] < 0.1).values}
 
 
-def comovement(g: pd.DataFrame) -> pd.DataFrame:
+def comovement(g: pd.DataFrame, design: str = "raw") -> pd.DataFrame:
     modes = [m for m in MODES if m in g]
-    raw = g
     rows = []
     for regime, mask in regime_masks(g).items():
         for a, b in combinations(modes, 2):
-            for design, frame in [("raw", raw)]:
-                f = frame[mask]
-                rows.append({"regime": regime, "pair": f"{a} - {b}", "design": design, **corr_ci(f[a].values, f[b].values, f["day"].values)})
+            f = g[mask]
+            rows.append({"regime": regime, "pair": f"{a} - {b}", "design": design, **corr_ci(f[a].values, f[b].values, f["day"].values)})
     return pd.DataFrame(rows)
 
 
@@ -103,6 +105,15 @@ def main() -> None:
     w.to_csv(out / "weather_by_regime.csv", index=False)
     print("\nWEATHER EFFECT by regime (residual difference; seconds for delays, rentals per 15 min for rentals)")
     print(w.round(2).to_string(index=False))
+    gr = rhythm_removed(g, [m for m in MODES if m in g] + ["rentals"], rhythm_slot(g))
+    cr = comovement(gr, "daily rhythm removed (check)")
+    cr.to_csv(out / "comovement_rhythm.csv", index=False)
+    print("\nCOMOVEMENT, daily rhythm removed (check)")
+    print(cr.pivot_table(index=["regime", "pair"], columns="design", values="r").round(3).to_string(), flush=True)
+    wr = weather(gr).assign(design="daily rhythm removed (check)")
+    wr.to_csv(out / "weather_by_regime_rhythm.csv", index=False)
+    print("\nWEATHER EFFECT by regime, daily rhythm removed (check)")
+    print(wr.round(2).to_string(index=False))
 
 
 if __name__ == "__main__":

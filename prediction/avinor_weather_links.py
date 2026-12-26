@@ -11,7 +11,8 @@ Two periods, because the winter is where weather should matter and the new pipel
            mode_links_extra, city delay from the SIRI feature tables (horizon 300 s, Oslo box).
 
 Per 30 minutes of scheduled departure time: mean flight delay (clipped to -15 .. 120 min) and share of departures more than 15
-minutes late. Every series has its period mean removed (centring only); intervals by bootstrapping whole days.
+minutes late. Every series has its period mean removed (centring only, the main design); intervals by bootstrapping whole days.
+Check for the new period, label new_rhythm: every series minus its mean of the same day type and half hour on the other days.
   correlations    air temperature, precipitation, wind, city delay at lags of -1 h .. +2 h against the flight measures
   conditions      precipitation (>= 0.1 mm/h), freezing air (<= 0.5 C), snow-like (both), wind >= 8 m/s, against all other half hours
 
@@ -30,7 +31,7 @@ import polars as pl
 from analysis import normalize_data as nd
 from analysis.analyze_weather_impact import PERIODS_WA1_WA2_WB_WC
 from prediction.mode_links_extra import OSL, km, osl_flights
-from prediction.multimodal_links import BBOX, corr_ci, demean, local_time
+from prediction.multimodal_links import BBOX, corr_ci, demean, local_time, rhythm_removed, rhythm_slot
 from prediction.winter_links import effect_ci
 
 BUCKET = "phdprojectdata"
@@ -102,11 +103,13 @@ def flights_series(fl: pd.DataFrame) -> pd.DataFrame:
     return g[g["flights"] >= 3]
 
 
-def analyse(panel: pd.DataFrame, label: str, out: Path) -> None:
+def analyse(panel: pd.DataFrame, label: str, out: Path, rhythm: bool = False) -> None:
+    """rhythm=True (check, not the main design): every series minus its mean of the same day type and half hour on the other
+    days instead of the period mean; the conditions are still defined by the raw weather."""
     panel = panel.sort_values("b").reset_index(drop=True)
     panel = panel.join(local_time(panel["b"] * BIN))
     cols = [c for c in ["air_temperature", "precipitation_intensity", "wind_speed", "city_delay", "flight_delay", "late_share"] if c in panel]
-    d = demean(panel, cols, ["period"])
+    d = rhythm_removed(panel, cols, rhythm_slot(panel, half_hour=True)) if rhythm else demean(panel, cols, ["period"])
     print(f"\n=== {label}: {len(d)} half hours, {d['day'].nunique()} days, flights per half hour {panel['flights'].mean():.1f}", flush=True)
     idx = d.set_index("b")
     rows = []
@@ -185,7 +188,9 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if args.skip != "new":
-        analyse(build_new(args.data), "new", out)
+        p = build_new(args.data)
+        analyse(p, "new", out)
+        analyse(p, "new_rhythm", out, rhythm=True)
     if args.skip != "winter":
         analyse(build_winter(), "winter", out)
 

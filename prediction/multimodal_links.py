@@ -4,7 +4,9 @@ Which links between the modes exist at all, before any model? (the question a pr
 Weather, bike rentals, road congestion and delays share the daily rhythm and the weather of the day, so their plain
 correlation is a description of how they move together, causes shared on a bad day included, not proof of influence
 (the static study's week windows flip sign between weeks for that reason: bike rentals and temperature differ between days).
-The correlations are therefore taken as they are, and the level of the whole day removed only as a check. Two designs:
+The correlations are therefore taken as they are (main), and the level of the whole day removed only as a check; the
+daily rhythm removed (mean of the same day type and hour on the other days) is a second check, in city_links_rhythm.csv.
+Two designs:
 
   city level     one value per 15 minutes for Oslo: precipitation, temperature, wind, road congestion (tt_ratio of
                  the travel time sites), bike rentals (drops of bikes available, summed over all stations), delay of
@@ -72,6 +74,27 @@ def local_time(seconds: pd.Series) -> pd.DataFrame:
 
 def demean(df: pd.DataFrame, cols: list[str], by: list[str]) -> pd.DataFrame:
     return df.assign(**{c: df[c] - df.groupby(by)[c].transform("mean") for c in cols})
+
+
+def rhythm_slot(t: pd.DataFrame, half_hour: bool = False) -> pd.Series:
+    """Day type (weekday / weekend) x hour of the day, or x half hour, from the `how` / `qow` columns of local_time."""
+    if half_hour:
+        return (t["qow"] // 96 >= 5).astype(int) * 100 + (t["qow"] % 96) // 2
+    return (t["how"] // 24 >= 5).astype(int) * 100 + t["how"] % 24
+
+
+def rhythm_removed(df: pd.DataFrame, cols: list[str], slot: pd.Series, min_n: int = 8) -> pd.DataFrame:
+    """Labelled check, not the main design: each column minus its mean in the same slot (day type x time of day) on the
+    OTHER days of the period (the own day is left out, as in mode_influence.rhythm_resid). Missing when fewer than min_n
+    values of the other days are in the slot."""
+    out = df.copy()
+    for c in cols:
+        v = df[c].astype(float)
+        ok, v0 = v.notna().astype(float), v.fillna(0.0)
+        n = ok.groupby(slot).transform("sum") - ok.groupby([slot, df["day"]]).transform("sum")
+        s = v0.groupby(slot).transform("sum") - v0.groupby([slot, df["day"]]).transform("sum")
+        out[c] = v - s / n.where(n >= min_n)
+    return out
 
 
 def corr_ci(x: np.ndarray, y: np.ndarray, day: np.ndarray, n_boot: int = 5000, seed: int = 0) -> dict:
@@ -216,6 +239,11 @@ def main() -> None:
     city.to_csv(out / "city_links.csv", index=False)
     print(f"\nCITY LEVEL ({len(g)} quarters of an hour, raw)")
     print(city.round(3).to_string(index=False), flush=True)
+    cols = ["precip", "temp", "wind", "tt", "rentals", "returns", "delay_road", "delay_metro", "events"]
+    city_r = pd.DataFrame(city_links(rhythm_removed(g, cols, rhythm_slot(g)))).assign(design="daily rhythm removed (check)")
+    city_r.to_csv(out / "city_links_rhythm.csv", index=False)
+    print("\nCITY LEVEL, daily rhythm removed (check: every series minus its mean of the same day type and hour on the other days)")
+    print(city_r.round(3).to_string(index=False), flush=True)
     rows = []
     for label, modes in [("all modes", None), ("tram+metro", ["tram", "metro"]), ("bus", ["bus"])]:
         panel = station_panel(pt, bikes, modes)
