@@ -8,7 +8,7 @@ S3 layout (a new prefix, nothing the collectors or the API read):
   prediction/champion.json                              {"model_key", "trained_at", "config", "holdout_mae", ...}
 
 Settings (environment): FIRST_DAY (earliest day used, default 2026-11-15: before it the data is not complete or lacks columns),
-WINDOW_DAYS (default 35), HOLDOUT_DAYS (at most 3), MIN_TRAIN_DAYS (1), CONFIG (siri+all).
+WINDOW_DAYS (default 6: 4 training and 2 holdout days; up to 2026-12-26 it was 35, see prediction.window_check), HOLDOUT_DAYS (at most 3), MIN_TRAIN_DAYS (1), CONFIG (siri+all).
 It trains every night as soon as there are two complete days: the holdout is a third of the days, at least one and at most
 HOLDOUT_DAYS, so the first nights test on a single day. The report says how many days each side had ("train_days",
 "holdout_days"); a result on a few days is a smoke test of the pipeline, not a finding.
@@ -38,7 +38,7 @@ from prediction.split import split_by_time
 OSLO = ZoneInfo("Europe/Oslo")
 PREFIX = "prediction"
 FIRST_DAY = os.getenv("FIRST_DAY", "2026-11-15")
-WINDOW_DAYS = int(os.getenv("WINDOW_DAYS", "35"))
+WINDOW_DAYS = int(os.getenv("WINDOW_DAYS", "6"))
 HOLDOUT_DAYS = int(os.getenv("HOLDOUT_DAYS", "3"))
 MIN_TRAIN_DAYS = int(os.getenv("MIN_TRAIN_DAYS", "1"))
 CONFIG = os.getenv("CONFIG", "siri+all")

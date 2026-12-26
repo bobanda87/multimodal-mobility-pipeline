@@ -33,7 +33,7 @@ Parameters:
     Description: Earliest day the job uses (earlier data is incomplete)
   WindowDays:
     Type: Number
-    Default: 35
+    Default: 6     # 4 training + 2 holdout days; longer windows were worse (prediction/window_check.py, 2026-12-26)
   HoldoutDays:
     Type: Number
     Default: 3

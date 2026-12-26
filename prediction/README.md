@@ -105,10 +105,17 @@ No. LightGBM has no "fine-tuning" in the neural network sense; a new model is tr
 * **Monitoring the model** (to add when it is served): MAE of the last days against the Entur baseline, per horizon;
   when the gain over Entur shrinks or the error rises, retrain.
 
+## Training window (`window_check.py`)
+The nightly window was 35 days until 2026-12-26, and from 20.11 to 26.12 no challenger beat the model trained on 4 days
+(15.-18.11). On the same holdout (23.-25.12, 2.9 M rows, Entur 81.2 s MAE) with the nightly pipeline: the champion
+73.1 s, the same 4 days retrained 73.4 s, 19.-22.12 (4 days) 70.0 s, 09.-22.12 (14 days) 76.8 s, 21.11.-22.12 (32 days)
+75.9 s. Long windows stop early (144-189 iterations against 420-817). The window is now 6 days (4 training, 2 holdout).
+The holdout is Christmas and the days before it the school break, so the 4 recent days also match its regime.
+
 ## Nightly job on ECS Fargate (`nightly.py`, `Dockerfile`, `template.yaml`)
 Every night at 04:00 (Europe/Oslo) a Fargate task builds the feature tables of the new complete days (to
-`s3://<bucket>/prediction/features/`), trains a challenger on the last 35 days except the newest 3, tests it and the
-model in use (the champion) on those 3 days, and promotes the challenger only if the paired trip-level bootstrap puts
+`s3://<bucket>/prediction/features/`), trains a challenger on the last 6 days except the newest 2, tests it and the
+model in use (the champion) on those 2 days, and promotes the challenger only if the paired trip-level bootstrap puts
 it clearly below the champion's error. Reports go to `prediction/models/<stamp>/report.json`, the champion is named in
 `prediction/champion.json`, metrics go to CloudWatch (namespace `Prediction`: Mae per model and horizon, Promoted,
 GainVsEntur). It trains every night as soon as there are two complete days (the holdout is a third of the days, at most 3, at least 1); with fewer it only logs that it skipped. A result on the first few days only shows that the pipeline works. The task role can write only below `prediction/`.
