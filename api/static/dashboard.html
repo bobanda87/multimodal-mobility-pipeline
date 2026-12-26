@@ -779,7 +779,7 @@ const OPERATOR_NAME = { RUT: "Ruter", SKY: "Skyss", ATB: "AtB", KOL: "Kolumbus",
 const MODE_SR = { bus: "аутобус", coach: "аутобус", tram: "трамвај", metro: "метро", rail: "воз", water: "брод", ferry: "брод" };
 const lineName = l => l ? String(l).split(":").pop() : "—";
 const fmtDay = new Intl.DateTimeFormat("sr-RS", { timeZone: TZ, day: "numeric", month: "numeric", year: "numeric" });
-const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const avg = a => { a = a.filter(v => v != null); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; };
 
 async function refreshPredictions(force) {
   const body = $("predBody");
@@ -831,7 +831,7 @@ function drawPredictions() {
       + `. На данима који нису коришћени за учење просечна грешка је <b>${num(m.holdout_mae, 0)} s</b>, Entur-ове процене ${num(m.entur_mae, 0)} s`
       + (gain != null ? ` (${num(gain, 0)} % мања грешка)` : "") + `. Процене израчунате у ${fmtTime.format(new Date(d.generated_at))}.`;
   }
-  const rows = d.predictions.filter(p => !state.predLine || p.line_ref === state.predLine);
+  const rows = d.predictions.filter(p => p.predicted_delay_s != null && (!state.predLine || p.line_ref === state.predLine));
   if (!rows.length) {
     body.innerHTML = `<div class="pred-msg">Тренутно нема вожњи у току${state.predLine ? " на овој линији" : ""} (ноћу или без података од Entur-а).</div>`;
     return;
@@ -853,7 +853,7 @@ function drawPredictions() {
     + top.map(p => `<tr><td>${esc(lineName(p.line_ref))} <span class="muted">${esc(MODE_SR[p.mode] || p.mode || "")}</span></td>`
       + `<td>${esc(p.stop_name || p.stop_point_ref)}</td><td class="num">${fmtTime.format(new Date(p.aimed_arrival))}</td>`
       + `<td class="num">${p.last_recorded_delay_s == null ? "—" : num(p.last_recorded_delay_s) + " s"}</td>`
-      + `<td class="num">${num(p.entur_expected_delay_s)} s</td><td class="num"><b>${num(p.predicted_delay_s)} s</b></td></tr>`).join("")
+      + `<td class="num">${p.entur_expected_delay_s == null ? "—" : num(p.entur_expected_delay_s) + " s"}</td><td class="num"><b>${num(p.predicted_delay_s)} s</b></td></tr>`).join("")
     + `</table>`;
   body.innerHTML = `<div class="pred-tiles">${tiles}</div>${table}`;
   body.querySelectorAll(".ptile").forEach(b => b.onclick = () => { state.predH = +b.dataset.h; drawPredictions(); });

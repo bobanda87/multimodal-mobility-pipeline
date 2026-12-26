@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
+import pandas as pd
 
 from api import files
 from prediction import build_dataset as bd
@@ -200,15 +201,25 @@ def run(con, champion: Champion, datasource: str, line_ref: str | None = None, t
     df = df.merge(names.rename(columns={"stop_id": "stop", "name": "stop_name"}), on="stop", how="left")
     for r in df.head(limit).itertuples(index=False):
         out["predictions"].append({
-            "datasource": r.datasource, "trip_id": r.trip_id, "data_frame_ref": r.data_frame_ref, "line_ref": r.line_ref,
-            "mode": r.mode, "stop_point_ref": r.stop, "stop_name": None if _missing(r.stop_name) else r.stop_name,
-            "order": int(r.ord), "horizon_s": int(r.horizon_label_s), "seconds_to_aimed_arrival": round(float(r.horizon_s)),
+            "datasource": _v(r.datasource), "trip_id": _v(r.trip_id), "data_frame_ref": _v(r.data_frame_ref),
+            "line_ref": _v(r.line_ref), "mode": _v(r.mode), "stop_point_ref": _v(r.stop), "stop_name": _v(r.stop_name),
+            "order": int(r.ord), "horizon_s": int(r.horizon_label_s), "seconds_to_aimed_arrival": _round(r.horizon_s),
             "aimed_arrival": datetime.fromtimestamp(float(r.aimed), timezone.utc).isoformat(),
-            "entur_expected_delay_s": round(float(r.exp_delay)), "predicted_delay_s": round(float(r.predicted_delay_s)),
-            "last_recorded_delay_s": None if _missing(r.last_delay) else round(float(r.last_delay))})
+            "entur_expected_delay_s": _round(r.exp_delay), "predicted_delay_s": _round(r.predicted_delay_s),
+            "last_recorded_delay_s": _round(r.last_delay)})
     out["count"] = len(out["predictions"])
     return out
 
 
 def _missing(v) -> bool:
     return v is None or (isinstance(v, float) and np.isnan(v))
+
+
+def _v(v):
+    """A value for JSON: a missing one (None, NaN, pandas NA) is null, as one NaN would fail the whole response."""
+    return None if v is None or v is pd.NA or (isinstance(v, float) and np.isnan(v)) else v
+
+
+def _round(v):
+    v = _v(v)
+    return None if v is None else round(float(v))
