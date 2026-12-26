@@ -53,6 +53,9 @@ such as `prediction/api_loadtest.py`, but are not in the docs.
 
 `GET /app` (no key) serves `api/static/dashboard.html`, the client application for monitoring: source health,
 indicators of the chosen city and period, the activity zones and the LISA delay hotspots, and the three analysis jobs.
+The *Предвиђено кашњење* panel calls `GET /predictions/arrival_delay` for the city's operator (at most every 2 min,
+live periods only): the mean predicted and Entur delay of the running journeys 5, 15 and 30 min ahead, a line filter,
+the ten largest predictions and the model's holdout error. Every indicator card has an (i) explanation.
 The two zone maps are Leaflet maps over OpenStreetMap tiles (greyed, so the zone colours stay readable) and pan and
 zoom together; Leaflet comes from unpkg and the tiles from tile.openstreetmap.org, so the browser needs internet access.
 The page asks for the API key once and keeps it in the browser (localStorage); every request it sends carries the key

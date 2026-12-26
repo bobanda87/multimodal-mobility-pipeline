@@ -28,6 +28,11 @@ stops already passed are dropped, bikes use the last completed 5 minute bin and 
 * The model predicts the correction `target - exp_delay`, so "learns nothing" equals the Entur baseline.
 * Baselines: Entur's estimate, persistence of the last delay, zero, historical mean (line, hour, horizon).
 * Split: by trip start time into 60/20/20 with a 3 h embargo before each boundary, never random, no trip in two sets.
+* Row caps (`train.load`, `--max-rows`, the nightly job): a group of days over its cap keeps a share of its trips,
+  chosen by a hash of `trip_id` and the operating day, so a kept trip is whole and every day keeps different journeys.
+  Until 2026-12-26 the hash was of `trip_id` alone; the same timetabled journey keeps its `trip_id` on most days
+  (80-87 % shared between two days), so every day kept the same journeys and a capped 32-day window saw about 12 %
+  of the distinct journeys. Results from capped runs before that date are affected.
 * Ablation: `siri`, `+weather`, `+bikes`, `+weather+bikes`, all tested on the same rows; the bike columns exist only
   near Bysykkel stations, so `metrics_bike_area.csv` repeats the comparison there.
 * Metrics: MAE, RMSE, median, p90, share within 60/180 s, bias; per horizon and mode; paired trip-level bootstrap

@@ -74,6 +74,24 @@
   .tip { position: fixed; pointer-events: none; background: #1d2b36; color: #fff; font-size: 12px; padding: 6px 8px;
          border-radius: 5px; white-space: nowrap; z-index: 20; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
   .tip .t { color: #b8c4cf; font-size: 11px; }
+  .tip.wrap { white-space: normal; max-width: 340px; line-height: 1.45; }
+  .info { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid #b5bdc6; color: #7a8591;
+          font-size: 10px; line-height: 12px; text-align: center; cursor: help; margin-left: 5px; font-weight: normal;
+          font-style: normal; vertical-align: 1px; }
+
+  /* prediction */
+  .pred-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .pred-explain { font-size: 12px; color: #4a5560; max-width: 880px; line-height: 1.5; margin-bottom: 10px; flex: 1; min-width: 300px; }
+  .pred-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .ptile { border: 1px solid #e3e6ea; border-radius: 6px; padding: 8px 12px; cursor: pointer; background: #fff; text-align: left; }
+  .ptile:hover { border-color: #9fb9c8; }
+  .ptile.sel { border-color: #2f6f8f; box-shadow: inset 0 0 0 1px #2f6f8f; }
+  .ptile .h { font-size: 11.5px; color: #7a8591; }
+  .ptile .v { font-size: 20px; font-weight: bold; color: #1d2b36; margin: 2px 0; }
+  .ptile .v small { font-size: 11px; color: #7a8591; font-weight: normal; margin-left: 3px; }
+  .ptile .e { font-size: 11.5px; color: #4a5560; }
+  .pred-msg { font-size: 12px; color: #8a949e; padding: 18px 0; text-align: center; }
+  .pred-table-title { font-size: 12px; font-weight: bold; margin: 12px 0 2px; }
 
   /* maps */
   .two { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
@@ -231,6 +249,22 @@
     <div class="row r4" id="ind"></div>
   </div>
 
+  <div>
+    <div class="section-title"><span>Предвиђено кашњење <span class="muted small" id="predSub"></span></span><code>GET /predictions/arrival_delay</code></div>
+    <div class="card">
+      <div class="pred-top">
+        <div class="pred-explain">За возила главног превозника која су <b>сада</b> на линији модел процењује колико ће каснити на
+          стајалишту до ког стижу за 5, 15 и 30 минута. Полази од Entur-ове процене (оне коју путник види на семафору и у апликацији)
+          и додаје корекцију научену из тока саме вожње, календара, мреже линија, времена, саобраћаја и бицикала.
+          Плочице показују просек свих таквих стајалишта у граду (или на изабраној линији); кликом на плочицу бира се хоризонт за табелу.
+          Ово није исто што и <i>остварено кашњење</i> у картици изнад: оно је већ измерено, а ово је процена унапред.</div>
+        <label class="select" style="min-width:210px"><small>Линија</small><select id="predLine"><option value="">све линије</option></select></label>
+      </div>
+      <div id="predBody"><div class="pred-msg">Учитава се…</div></div>
+      <div class="muted small" id="predModel" style="margin-top:8px"></div>
+    </div>
+  </div>
+
   <div class="two">
     <div>
       <div class="section-title">Просторни приказ <code>GET /zones/{indicator} · POST /analysis/spatial</code></div>
@@ -309,10 +343,18 @@ const settings = {
 const PROVISIONAL_MIN = { transit_activity: 10, transit_delay: 10, bikes_available: 5, road_temperature: 0 };
 
 const CARDS = [
-  { id: "transit_activity", title: "Активност јавног превоза", unit: "пролазака", perBucket: true, digits: 0 },
-  { id: "transit_delay", title: "Кашњење јавног превоза", unit: "s", digits: 0 },
-  { id: "bikes_available", title: "Доступни бицикли", unit: "бицикала", digits: 0 },
-  { id: "road_temperature", title: "Температура коловоза", unit: "°C", digits: 1 },
+  { id: "transit_activity", title: "Активност јавног превоза", unit: "пролазака", perBucket: true, digits: 0,
+    info: "Број пролазака возила главног превозника града (у Ослу Ruter) кроз стајалишта унутар града у сваком кораку: "
+      + "свако стајалиште сваке вожње броји се једном, по стварном времену доласка. Испрекидани део (последњих 10 min) се још допуњује." },
+  { id: "transit_delay", title: "Остварено кашњење ЈП", unit: "s", digits: 0,
+    info: "Просечно кашњење које се већ десило: за сваки пролазак возила главног превозника кроз стајалиште у граду, "
+      + "стварни долазак минус долазак по реду вожње, у секундама. Негативна вредност значи да су возила у просеку стизала раније. "
+      + "Вредности ван −30 min … 3 h се одбацују као грешке у подацима. Испрекидани део (последњих 10 min) се још допуњује, јер нису стигли сви проласци. "
+      + "Процена унапред (5–30 min) је у панелу „Предвиђено кашњење“." },
+  { id: "bikes_available", title: "Доступни бицикли", unit: "бицикала", digits: 0,
+    info: "Укупан број слободних бицикала на свим станицама Oslo Bysykkel, просек у кораку. Постоји само за Осло." },
+  { id: "road_temperature", title: "Температура коловоза", unit: "°C", digits: 1,
+    info: "Просечна температура површине коловоза на метео станицама Vegvesen-а унутар града." },
 ];
 const SOURCE_GROUPS = [
   { name: "Entur", icon: "ЈП", match: /^entur_/ },
@@ -432,12 +474,17 @@ const cityName = c => CITY_SR[c] || (state.cities[c] && state.cities[c].name) ||
 
 // ---------------------------------------------------------------- tooltip
 const tip = $("tip");
-function showTip(ev, html) {
-  tip.innerHTML = html; tip.style.display = "block";
+function showTip(ev, html, wrap) {
+  tip.innerHTML = html; tip.classList.toggle("wrap", !!wrap); tip.style.display = "block";
   const w = tip.offsetWidth, x = ev.clientX + 14 + w > innerWidth ? ev.clientX - w - 14 : ev.clientX + 14;
   tip.style.left = x + "px"; tip.style.top = (ev.clientY + 14) + "px";
 }
 function hideTip() { tip.style.display = "none"; }
+document.addEventListener("mousemove", ev => {
+  const el = ev.target.closest && ev.target.closest("[data-info]");
+  if (el) { showTip(ev, esc(el.dataset.info), true); state.infoTip = true; }
+  else if (state.infoTip) { hideTip(); state.infoTip = false; }
+});
 
 // ---------------------------------------------------------------- sources
 function buildSourceCards(sources) {
@@ -507,7 +554,7 @@ function showRangeHealth(el, id, h, spanS) {
 // ---------------------------------------------------------------- indicator cards
 function buildIndicatorCards() {
   $("ind").innerHTML = CARDS.map(c => `<div class="card ind" id="card_${c.id}">
-    <div class="ind-head"><h3>${c.title}</h3><span class="ind-now" id="now_${c.id}"></span></div>
+    <div class="ind-head"><h3>${c.title}<i class="info" data-info="${esc(c.info)}">i</i></h3><span class="ind-now" id="now_${c.id}"></span></div>
     <div class="ind-sub" id="sub_${c.id}"></div>
     <div class="chart" id="chart_${c.id}"><svg></svg><div class="msg">Учитава се…</div></div>
     <div class="legend" id="lg_${c.id}"></div></div>`).join("");
@@ -725,6 +772,94 @@ function drawLisa(r) {
       : `без кашњења у периоду<br><span class="t">${esc(f.id)}</span>`; });
 }
 
+// ---------------------------------------------------------------- predicted delay
+const PRED_EVERY_S = 120;   // the live prediction reads the state of all running journeys (about 15 s), so at most every 2 min
+const PRED_H = [300, 900, 1800];
+const OPERATOR_NAME = { RUT: "Ruter", SKY: "Skyss", ATB: "AtB", KOL: "Kolumbus", AKT: "AKT", TRO: "Troms fylkestrafikk" };
+const MODE_SR = { bus: "аутобус", coach: "аутобус", tram: "трамвај", metro: "метро", rail: "воз", water: "брод", ferry: "брод" };
+const lineName = l => l ? String(l).split(":").pop() : "—";
+const fmtDay = new Intl.DateTimeFormat("sr-RS", { timeZone: TZ, day: "numeric", month: "numeric", year: "numeric" });
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+
+async function refreshPredictions(force) {
+  const body = $("predBody");
+  const op = (state.cities[state.city] || {}).operator;
+  $("predSub").textContent = `· ${cityName(state.city)} · ${OPERATOR_NAME[op] || op || ""}`;
+  if (!isLive()) {
+    state.predKey = ""; state.pred = null;
+    body.innerHTML = `<div class="pred-msg">Предвиђање постоји само уживо: изабрани период је прошао. Изабери „Последњих … h“ у пољу Период.</div>`;
+    $("predModel").textContent = ""; $("predLine").disabled = true; return;
+  }
+  const key = state.city;
+  if (!force && key === state.predKey && Date.now() - state.lastPred < PRED_EVERY_S * 1000) return;
+  if (key !== state.predKey) { state.predLine = ""; state.pred = null; }
+  state.predKey = key; state.lastPred = Date.now();
+  if (!state.pred) body.innerHTML = `<div class="pred-msg"><span class="spin"></span>Модел рачуна процене за вожње у току (око 15 s)…</div>`;
+  try {
+    const d = await api(`/predictions/arrival_delay?datasource=${encodeURIComponent(op)}&limit=20000`);
+    if (key !== state.predKey) return;
+    state.pred = d;
+    fillPredLines(); drawPredictions();
+  } catch (e) {
+    if (key !== state.predKey) return;
+    state.pred = null;
+    body.innerHTML = `<div class="pred-msg">Грешка: ${esc(e.message)}</div>`;
+  }
+}
+
+function fillPredLines() {
+  const sel = $("predLine"), by = new Map();
+  for (const p of state.pred.predictions) {
+    const k = p.line_ref || "";
+    if (!by.has(k)) by.set(k, { mode: p.mode, trips: new Set() });
+    by.get(k).trips.add(p.trip_id);
+  }
+  const lines = [...by.entries()].sort((a, b) => lineName(a[0]).localeCompare(lineName(b[0]), "sr", { numeric: true }));
+  if (state.predLine && !by.has(state.predLine)) state.predLine = "";
+  sel.innerHTML = `<option value="">све линије (${num(new Set(state.pred.predictions.map(p => p.trip_id)).size)} вожњи)</option>`
+    + lines.map(([k, v]) => `<option value="${esc(k)}">${esc(lineName(k))} · ${esc(MODE_SR[v.mode] || v.mode || "")} (${v.trips.size})</option>`).join("");
+  sel.value = state.predLine; sel.disabled = false;
+}
+
+function drawPredictions() {
+  const d = state.pred, body = $("predBody");
+  const m = d.model || {};
+  if (m.holdout_mae != null) {
+    const gain = m.entur_mae ? 100 * (1 - m.holdout_mae / m.entur_mae) : null;
+    $("predModel").innerHTML = `Модел обучен ${m.trained_at ? fmtDay.format(new Date(m.trained_at)).replace(/\.$/, "") : "—"}`
+      + (m.train_days ? ` на ${m.train_days.length} дана` : "")
+      + `. На данима који нису коришћени за учење просечна грешка је <b>${num(m.holdout_mae, 0)} s</b>, Entur-ове процене ${num(m.entur_mae, 0)} s`
+      + (gain != null ? ` (${num(gain, 0)} % мања грешка)` : "") + `. Процене израчунате у ${fmtTime.format(new Date(d.generated_at))}.`;
+  }
+  const rows = d.predictions.filter(p => !state.predLine || p.line_ref === state.predLine);
+  if (!rows.length) {
+    body.innerHTML = `<div class="pred-msg">Тренутно нема вожњи у току${state.predLine ? " на овој линији" : ""} (ноћу или без података од Entur-а).</div>`;
+    return;
+  }
+  if (!PRED_H.includes(state.predH)) state.predH = 900;
+  const tiles = PRED_H.map(h => {
+    const r = rows.filter(p => p.horizon_s === h);
+    const mod = avg(r.map(p => p.predicted_delay_s)), ent = avg(r.map(p => p.entur_expected_delay_s));
+    const late = r.length ? 100 * r.filter(p => p.predicted_delay_s > 180).length / r.length : null;
+    return `<button class="ptile${h === state.predH ? " sel" : ""}" data-h="${h}">
+      <div class="h">за ${h / 60} min · ${num(r.length)} стајалишта</div>
+      <div class="v">${num(mod, 0)}<small>s модел</small></div>
+      <div class="e">Entur ${num(ent, 0)} s · касни више од 3 min: ${num(late, 0)} %</div></button>`;
+  }).join("");
+  const top = rows.filter(p => p.horizon_s === state.predH).sort((a, b) => b.predicted_delay_s - a.predicted_delay_s).slice(0, 10);
+  const table = `<div class="pred-table-title">Највеће предвиђено кашњење за ${state.predH / 60} min</div>
+    <table class="res"><tr><th>линија</th><th>стајалиште</th><th class="num">по реду вожње</th><th class="num">последње измерено</th>`
+    + `<th class="num">Entur</th><th class="num">модел</th></tr>`
+    + top.map(p => `<tr><td>${esc(lineName(p.line_ref))} <span class="muted">${esc(MODE_SR[p.mode] || p.mode || "")}</span></td>`
+      + `<td>${esc(p.stop_name || p.stop_point_ref)}</td><td class="num">${fmtTime.format(new Date(p.aimed_arrival))}</td>`
+      + `<td class="num">${p.last_recorded_delay_s == null ? "—" : num(p.last_recorded_delay_s) + " s"}</td>`
+      + `<td class="num">${num(p.entur_expected_delay_s)} s</td><td class="num"><b>${num(p.predicted_delay_s)} s</b></td></tr>`).join("")
+    + `</table>`;
+  body.innerHTML = `<div class="pred-tiles">${tiles}</div>${table}`;
+  body.querySelectorAll(".ptile").forEach(b => b.onclick = () => { state.predH = +b.dataset.h; drawPredictions(); });
+}
+$("predLine").onchange = () => { state.predLine = $("predLine").value; if (state.pred) drawPredictions(); };
+
 // ---------------------------------------------------------------- jobs
 async function runJob(path, body, onState) {
   let job = await api(path, { method: "POST", body });
@@ -817,6 +952,7 @@ async function refreshAll(opts = {}) {
   tasks.push(refreshZones(gen));
   if (opts.health || state.mode !== "range" && Date.now() - state.lastHealth >= Math.max(HEALTH_EVERY_S, state.refresh) * 1000) tasks.push(refreshHealth());
   runLisa(!!opts.lisa);  // runs in the background; draws when its job is done
+  refreshPredictions(!!opts.health);  // also in the background (about 15 s)
   await Promise.allSettled(tasks);
   if (gen !== state.gen) return;
   $("lastRefresh").textContent = fmtFull.format(new Date());

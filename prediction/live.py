@@ -188,7 +188,7 @@ def run(con, champion: Champion, datasource: str, line_ref: str | None = None, t
     """Predictions for the journeys of one operator (optionally one line or journey) as of now."""
     now = now or datetime.now(timezone.utc)
     meta, booster = champion.get()
-    out = {"generated_at": now.isoformat(), "model": {k: meta.get(k) for k in ("model_key", "trained_at", "config", "holdout_mae", "entur_mae")},
+    out = {"generated_at": now.isoformat(), "model": {k: meta.get(k) for k in ("model_key", "trained_at", "config", "train_days", "holdout_mae", "entur_mae")},
            "horizons_s": list(horizons), "predictions": []}
     if not load(con, now, datasource.upper(), line_ref, trip_id):
         return out
