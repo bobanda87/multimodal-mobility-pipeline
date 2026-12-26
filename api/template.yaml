@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Read-only FastAPI service over the normalized Parquet data on S3 (Lambda container image + Function URL).
+Description: FastAPI service layer (/api/v1) over the collected data on S3, with source and collector state, analysis jobs and live prediction (Lambda container image + Function URL).
 
 Parameters:
   BucketName:
@@ -13,7 +13,13 @@ Parameters:
     Type: String
     NoEcho: true
     MinLength: 16
-    Description: Required in the X-API-Key header of every request
+    Description: Required in the X-API-Key header of every request except /api/v1/health
+  CollectorsStack:
+    Type: String
+    Default: phd-collectors
+  NormalizerStack:
+    Type: String
+    Default: phd-normalizer
 
 Resources:
   ApiFunction:
@@ -24,16 +30,52 @@ Resources:
     Properties:
       PackageType: Image
       Architectures: [arm64]
-      Timeout: 300
-      MemorySize: 2048
+      Timeout: 900        # analysis jobs run in this function too (invoked asynchronously); requests are much shorter
+      MemorySize: 3008    # live prediction and 7-day analysis jobs hold a few hundred MB of SIRI calls in DuckDB
       Environment:
         Variables:
           S3_BUCKET_NAME: !Ref BucketName
           S3_PARQUET_PATH: !Ref ParquetPath
           API_KEY: !Ref ApiKey
+          COLLECTORS_STACK: !Ref CollectorsStack
+          NORMALIZER_STACK: !Ref NormalizerStack
+          JOBS_PREFIX: api/jobs/
       Policies:
         - S3ReadPolicy:
             BucketName: !Ref BucketName
+        - Statement:
+            - Sid: JobRecords
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "arn:aws:s3:::${BucketName}/api/jobs/*"
+            - Sid: FindStackResources
+              Effect: Allow
+              Action: cloudformation:DescribeStackResources
+              Resource:
+                - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${CollectorsStack}/*"
+                - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${NormalizerStack}/*"
+            - Sid: CollectorState  # read only: the collectors run on their schedules and are not changed from the API
+              Effect: Allow
+              Action: scheduler:GetSchedule
+              Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/*FunctionSchedule"
+            - Sid: CollectorFunctionState
+              Effect: Allow
+              Action: lambda:GetFunctionConfiguration
+              Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${CollectorsStack}-*"
+            - Sid: StartJobs  # the normalizer for normalization runs, this function itself for analysis jobs
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource:
+                - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${NormalizerStack}-NormalizeFunction-*"
+                - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-ApiFunction-*"
+            - Sid: CollectorCallStats
+              Effect: Allow
+              Action: logs:StartQuery
+              Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*${CollectorsStack}*"
+            - Sid: CollectorCallStatsResults  # these two actions take no resource
+              Effect: Allow
+              Action: [logs:GetQueryResults, logs:StopQuery]
+              Resource: "*"
       FunctionUrlConfig:
         AuthType: NONE  # access is controlled by the X-API-Key header checked in the app
         InvokeMode: BUFFERED

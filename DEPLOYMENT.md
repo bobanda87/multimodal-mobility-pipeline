@@ -28,8 +28,9 @@ API reads everything with DuckDB. Details per component: `serverless/README.md`,
   Homebrew build (1.138) failed with a pyOpenSSL error on `sam build`.
 * Python 3.12+ locally, and `make` (the collectors are built with a Makefile).
 
-Account limits seen here: 10 concurrent Lambda executions for the whole account (so no reserved concurrency, and
-the API shares them with the collectors) and 3008 MB maximum memory. Both can be raised in Service Quotas.
+Account limits seen here: concurrent Lambda executions for the whole account were 10 at first and were raised to
+1000 in Service Quotas (with 10 there is no room to reserve concurrency, and the API shares them with the collectors);
+3008 MB maximum memory, which can also be raised there.
 
 ## 2. Settings
 
@@ -42,7 +43,7 @@ Keep secrets out of the repository; pass them on the command line.
 | collectors | `MonitorMute` | check names to skip |
 | collectors, normalizer | `ScheduleState` | `ENABLED` or `DISABLED` (default) for the stack's schedules |
 | normalizer | `NormalizeEveryMinutes` (1), `HourlyCompactScheduleState`, `CompactScheduleState` | |
-| api | `ApiKey` | at least 16 characters; every request needs it in `X-API-Key` |
+| api | `ApiKey` | at least 16 characters; every request except `/api/v1/health` needs it in `X-API-Key` |
 
 `BucketName` and `ParquetPath` default to `phdprojectdata` and `data/parquet`.
 
@@ -74,6 +75,11 @@ Use the profile of the deployment user (`export AWS_PROFILE=...`).
 The API key cannot be read back from CloudFormation (NoEcho): note it down when you generate it. The URL is in the stack output `ApiUrl`.
 To rotate the key, deploy again with a new value.
 
+The API role may: read the bucket and write `api/jobs/*`; read the resources of `phd-collectors` and `phd-normalizer`; read (not change)
+the `*FunctionSchedule` schedules and the configuration of the `phd-collectors-*` functions; invoke the normalizer and itself (jobs);
+query the collectors' log groups. The collectors run only on their schedules; the API does not start, stop or reconfigure them.
+Version 1 of the API also needs the normalizer deployed from the same commit (normalization runs as jobs).
+
 Collectors and normalizer share state through S3, so deploy order does not matter. If `sam deploy` fails, CloudFormation
 rolls back; a stack left in `ROLLBACK_COMPLETE` must be deleted (`aws cloudformation delete-stack`) before the next try.
 
@@ -95,7 +101,9 @@ Suggested order: Bysykkel, Entur national, Entur SIRI national, Avinor, Vegvesen
 3. **Calls succeed.** `PYTHONPATH=. python -m monitor.call_report --days 1`: the `failed` column should be near zero.
 4. **Normalizer.** After a few minutes `normalized/<today>/` has files and `data/json/normalization_watermark.json` moves.
 5. **Monitor.** Invoke it with `{"threshold_scale": 0.0001, "dry_run": true}`: it prints an alert for every source and sends nothing.
-6. **API.** `curl -H "X-API-Key: <key>" <ApiUrl>/sources`; open `<ApiUrl>/docs`, press Authorize, try an endpoint.
+6. **API.** `curl <ApiUrl>/api/v1/health` (no key), `curl -H "X-API-Key: <key>" <ApiUrl>/api/v1/collectors`; open `<ApiUrl>/docs`,
+   press Authorize, try an endpoint. `POST /api/v1/normalization/runs` `{"mode": "incremental"}` and then
+   `GET /api/v1/jobs/{id}` checks the normalizer link.
 
 Where logs and metrics live, and how to pull them out: `monitor/README.md`, section "Reading logs and metrics in CloudWatch".
 
@@ -121,7 +129,7 @@ used up. CloudWatch custom metrics add a few USD (`EMIT_METRICS=false` removes t
 | `make: pip: No such file` | Put the SAM virtualenv first on `PATH` so `pip` exists |
 | `Lambda does not have permission to access the ECR image` | The deploy user needs `ecr:GetRepositoryPolicy` and `ecr:SetRepositoryPolicy` (in `deploy-policy.json`) |
 | `MemorySize ... less than or equal to 3008` | Account limit, request an increase or stay at 3008 |
-| `ReservedConcurrentExecutions ... below its minimum value of [10]` | Account limit of 10; do not reserve concurrency |
+| `ReservedConcurrentExecutions ... below its minimum value of [10]` | Account limit of 10 (since raised to 1000); with 10, do not reserve concurrency |
 | `InvalidClientTokenId` | The CLI uses an old or wrong profile; check `aws sts get-caller-identity` |
 | A function keeps timing out | `aws logs tail` the function; look at `Status: timeout` REPORT lines |
 | Avinor: `Connection aborted` for most airports | Too many parallel requests; the function polls only active airports with 2 threads and a pause |

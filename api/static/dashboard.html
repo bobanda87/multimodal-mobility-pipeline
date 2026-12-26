@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Контролна табла урбане мобилности</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, Helvetica, sans-serif; background: #f7f8fa; color: #222; min-height: 100vh; }
+  button, select, input { font: inherit; color: inherit; }
+  .topbar { background: #fff; color: #1d2b36; border-bottom: 1px solid #e3e6ea; display: flex; align-items: center;
+            padding: 14px 20px; gap: 14px; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
+  .topbar h1 { font-size: 18px; font-weight: bold; flex: 1; min-width: 320px; }
+  .topbar .sub { font-size: 12px; color: #7a8591; font-weight: normal; margin-left: 8px; }
+  .select { position: relative; background: #f7f8fa; border: 1px solid #d9dde3; border-radius: 6px; padding: 5px 30px 6px 12px;
+            min-width: 150px; display: block; cursor: pointer; }
+  .select small { color: #777; font-size: 11px; display: block; }
+  .select select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font-size: 13px; width: 100%;
+                   cursor: pointer; outline: none; padding: 1px 0 0; }
+  .select::after { content: ""; position: absolute; right: 12px; top: 50%; margin-top: -2px; border-left: 5px solid transparent;
+                   border-right: 5px solid transparent; border-top: 6px solid #555; pointer-events: none; }
+  .select:focus-within { border-color: #2f6f8f; }
+  .iconbtn { background: #f7f8fa; border: 1px solid #d9dde3; border-radius: 6px; padding: 0 12px; height: 42px; cursor: pointer;
+             font-size: 13px; color: #2f6f8f; }
+  .iconbtn:hover { border-color: #2f6f8f; }
+  .statusline { font-size: 11.5px; color: #7a8591; padding: 8px 20px 0; display: flex; gap: 14px; flex-wrap: wrap; }
+  .statusline b { color: #44505c; font-weight: normal; }
+  .banner { margin: 10px 20px 0; padding: 10px 14px; border-radius: 6px; background: #fdecea; color: #8a1f17; font-size: 13px;
+            border: 1px solid #f5c2bd; display: none; }
+  .content { padding: 12px 20px 22px; display: grid; gap: 16px; max-width: 1400px; }
+  .section-title { font-size: 13px; font-weight: bold; color: #2f6f8f; margin-bottom: 8px; display: flex;
+                   justify-content: space-between; align-items: baseline; gap: 10px; }
+  .section-title code { font-family: Consolas, Menlo, monospace; font-weight: normal; color: #888; font-size: 11.5px; }
+  .row { display: grid; gap: 14px; }
+  .r4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .r4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two { grid-template-columns: 1fr !important; } }
+  @media (max-width: 640px) { .r4, .maps { grid-template-columns: 1fr !important; } }
+  .card { min-width: 0; background: #fff; border: 1px solid #e3e6ea; border-radius: 8px; padding: 12px 14px; }
+  .muted { color: #8a949e; }
+  .small { font-size: 11.5px; }
+
+  /* sources */
+  .src-head { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: bold; }
+  .src-head .ic { width: 30px; height: 30px; border-radius: 6px; background: #e8f0f4; color: #2f6f8f; display: flex;
+                  align-items: center; justify-content: center; font-size: 13px; flex: 0 0 30px; }
+  .src-head .name { flex: 1; }
+  .pill { font-size: 11px; font-weight: bold; border-radius: 10px; padding: 3px 8px; white-space: nowrap; }
+  .pill.ok { background: #e3f4e8; color: #1e6b37; }
+  .pill.bad { background: #fdecea; color: #a3241a; }
+  .pill.wait { background: #eef0f3; color: #6b7682; }
+  .src-list { margin-top: 9px; display: grid; gap: 4px; font-size: 12px; }
+  .src-item { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; align-items: baseline; }
+  .src-item .st { font-size: 11px; }
+  .src-item .st.ok { color: #1e8a43; }
+  .src-item .st.bad { color: #c0392b; }
+  .src-item .meta { color: #7a8591; font-size: 11.5px; white-space: nowrap; }
+
+  /* indicators */
+  .ind-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+  .ind-head h3 { font-size: 13px; font-weight: bold; }
+  .ind-now { font-size: 18px; font-weight: bold; color: #1d2b36; white-space: nowrap; }
+  .ind-now small { font-size: 11px; color: #7a8591; font-weight: normal; margin-left: 2px; }
+  .ind-sub { font-size: 11px; color: #8a949e; margin-bottom: 4px; min-height: 13px; }
+  .chart { position: relative; height: 92px; }
+  .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .chart .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+                font-size: 12px; color: #8a949e; padding: 0 10px; }
+  .axis { font-size: 10px; fill: #8a949e; }
+  .legend { font-size: 11px; color: #777; margin-top: 4px; display: flex; gap: 12px; align-items: center; }
+  .ln { display: inline-block; width: 18px; border-top: 2px solid #2f6f8f; vertical-align: middle; margin-right: 4px; }
+  .ln.d { border-top: 2px dashed #2f6f8f; }
+  .tip { position: fixed; pointer-events: none; background: #1d2b36; color: #fff; font-size: 12px; padding: 6px 8px;
+         border-radius: 5px; white-space: nowrap; z-index: 20; display: none; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+  .tip .t { color: #b8c4cf; font-size: 11px; }
+
+  /* maps */
+  .two { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+  .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .map h3, .jobs h3 { font-size: 13px; font-weight: bold; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
+  .map .mapbox { position: relative; height: 250px; }
+  .map svg { width: 100%; height: 100%; display: block; }
+  .map .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+              font-size: 12px; color: #8a949e; padding: 0 16px; }
+  .map rect, .map path.cell { cursor: crosshair; }
+  .lg { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; color: #555; margin-top: 6px; align-items: center; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+  .grad { display: inline-block; width: 90px; height: 10px; border-radius: 2px; vertical-align: -1px;
+          background: linear-gradient(90deg, #e8f0f4, #2f6f8f); margin: 0 4px; }
+  .linkbtn { background: none; border: 0; color: #2f6f8f; cursor: pointer; font-size: 11.5px; font-weight: normal; }
+  .linkbtn:hover { text-decoration: underline; }
+  .linkbtn:disabled { color: #aab3bc; cursor: default; text-decoration: none; }
+
+  /* jobs */
+  .jobs-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 12px; color: #555; }
+  .jobs-head select { border: 1px solid #d9dde3; border-radius: 5px; background: #f7f8fa; padding: 3px 6px; font-size: 12px; }
+  .job { padding: 11px 0; border-bottom: 1px solid #eee; font-size: 13px; }
+  .job:last-child { border-bottom: 0; }
+  .job-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .job-row .desc { font-size: 11px; color: #8a949e; margin-top: 2px; }
+  .btn { background: #2f6f8f; color: #fff; border: 0; border-radius: 5px; padding: 6px 12px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #275d78; }
+  .btn:disabled { background: #9db6c3; cursor: default; }
+  .job-out { margin-top: 8px; font-size: 12px; display: none; }
+  .job-out .state { font-size: 11px; color: #7a8591; margin-bottom: 4px; }
+  .job-out .err { color: #a3241a; }
+  .kv { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .kv b { font-size: 15px; color: #1d2b36; }
+  table.res { border-collapse: collapse; width: 100%; font-size: 11.5px; margin-top: 4px; }
+  table.res th { text-align: left; font-weight: normal; color: #7a8591; border-bottom: 1px solid #e3e6ea; padding: 3px 4px; }
+  table.res td { padding: 3px 4px; border-bottom: 1px solid #f1f2f4; }
+  table.res td.num, table.res th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid #c9d6de; border-top-color: #2f6f8f; border-radius: 50%;
+          animation: sp 0.8s linear infinite; vertical-align: -1px; margin-right: 5px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+
+  /* a chosen interval (archive): a calendar of the days with data */
+  .archive { background: #fff; border-bottom: 1px solid #e3e6ea; padding: 10px 20px 12px; display: none; gap: 14px;
+             align-items: center; flex-wrap: wrap; }
+  .archive.on { display: flex; }
+  .arch-ctrl { display: flex; gap: 8px; align-items: center; }
+  .arch-ctrl .select { min-width: 100px; }
+  .calwrap { position: relative; }
+  .calbtn { min-width: 200px; text-align: left; font-size: 13px; }
+  .calbtn small { color: #777; font-size: 11px; display: block; }
+  .cal { position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; background: #fff; border: 1px solid #d9dde3; border-radius: 8px;
+         box-shadow: 0 8px 28px rgba(0,0,0,.15); padding: 12px; width: 292px; }
+  .cal[hidden] { display: none; }
+  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; font-weight: bold; }
+  .cal-head button { width: 30px; height: 28px; border: 1px solid #d9dde3; background: #f7f8fa; border-radius: 5px; cursor: pointer; color: #2f6f8f; }
+  .cal-head button:disabled { color: #c9ced3; cursor: default; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .cal-grid .wd { font-size: 10.5px; color: #8a949e; text-align: center; padding-bottom: 2px; }
+  .cal-grid button { height: 32px; border: 0; border-radius: 5px; font-size: 12.5px; cursor: pointer; background: #d4e4ec; color: #1d2b36; }
+  .cal-grid button.full { background: #2f6f8f; color: #fff; }
+  .cal-grid button:hover:not(:disabled) { outline: 2px solid #9aa5af; outline-offset: 1px; }
+  .cal-grid button:disabled { background: transparent; color: #c2c8ce; cursor: default; }
+  .cal-grid button.sel { outline: 2px solid #e0a100; outline-offset: 1px; }
+  .cal-grid button.today { text-decoration: underline; }
+  .cal-lg { display: grid; gap: 3px; font-size: 11px; color: #555; margin-top: 10px; }
+  .arch-info { font-size: 11.5px; color: #7a8591; }
+  .notice { margin: 10px 20px 0; padding: 10px 14px; border-radius: 6px; background: #eef5f9; color: #24516a; font-size: 13px;
+            border: 1px solid #cfe1ea; display: none; }
+  .pill.warn { background: #fff4dc; color: #8a5a00; }
+  .src-item .st.warn { color: #b07800; }
+
+  /* settings dialog */
+  dialog { border: 1px solid #d9dde3; border-radius: 10px; padding: 20px 22px; width: 440px; max-width: 92vw;
+           box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+  dialog::backdrop { background: rgba(20,30,40,.35); }
+  dialog h2 { font-size: 16px; margin-bottom: 12px; }
+  dialog label { display: block; font-size: 12px; color: #555; margin: 10px 0 4px; }
+  dialog input { width: 100%; border: 1px solid #d9dde3; border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+  dialog .hint { font-size: 11.5px; color: #7a8591; margin-top: 4px; line-height: 1.4; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; align-items: center; }
+  dialog .actions .msg { flex: 1; font-size: 12px; color: #a3241a; }
+  .btn.sec { background: #eef0f3; color: #333; }
+  .btn.sec:hover { background: #e2e5e9; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>Контролна табла урбане мобилности <span class="sub">извор података: REST API /api/v1</span></h1>
+  <label class="select"><small>Град</small><select id="city"></select></label>
+  <label class="select"><small>Период</small>
+    <select id="period">
+      <option value="1">Последњи сат</option>
+      <option value="6">Последњих 6 h</option>
+      <option value="24" selected>Последњих 24 h</option>
+      <option value="range">Изабрани интервал</option>
+    </select></label>
+  <label class="select"><small>Корак</small>
+    <select id="bucket">
+      <option value="minute" selected>1 минут</option>
+      <option value="15min">15 минута</option>
+      <option value="hour">1 сат</option>
+    </select></label>
+  <label class="select"><small>Освежавање</small>
+    <select id="refresh">
+      <option value="30">30 s</option>
+      <option value="60" selected>60 s</option>
+      <option value="300">5 min</option>
+      <option value="0">искључено</option>
+    </select></label>
+  <button class="iconbtn" id="settingsBtn" title="Адреса API-ја и кључ">⚙ API</button>
+</div>
+
+<div class="archive" id="archive">
+  <div class="arch-ctrl">
+    <div class="calwrap">
+      <button type="button" class="select calbtn" id="calBtn"><small>Дан</small><span id="calLabel">—</span></button>
+      <div class="cal" id="cal" hidden>
+        <div class="cal-head"><button type="button" id="calPrev" title="Претходни месец">‹</button><span id="calMonth"></span>
+          <button type="button" id="calNext" title="Следећи месец">›</button></div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="cal-lg">
+          <span><span class="sw" style="background:#2f6f8f"></span>сви подаци, са јавним превозом</span>
+          <span><span class="sw" style="background:#d4e4ec"></span>без јавног превоза (време, летови, бицикли)</span>
+          <span class="muted">Сиви дани немају података и не могу да се изаберу.</span>
+        </div>
+      </div>
+    </div>
+    <label class="select"><small>Од</small><select id="fromHour"></select></label>
+    <label class="select"><small>Трајање</small>
+      <select id="dur"><option value="1">1 h</option><option value="6">6 h</option><option value="24">24 h</option></select></label>
+  </div>
+  <span class="arch-info" id="archInfo"></span>
+</div>
+
+<div class="statusline">
+  <span>Освежено: <b id="lastRefresh">—</b></span>
+  <span id="nextRefresh"></span>
+  <span>Времена су по Ослу (Europe/Oslo); API ради у UTC.</span>
+  <span id="apiInfo"></span>
+</div>
+<div class="banner" id="banner"></div>
+<div class="notice" id="notice"></div>
+
+<div class="content">
+  <div>
+    <div class="section-title">Стање прикупљања <code>GET /sources/{id}/health</code></div>
+    <div class="row r4" id="sources"></div>
+  </div>
+
+  <div>
+    <div class="section-title"><span>Индикатори <span class="muted small" id="indSub"></span></span><code>GET /indicators/{indicator}</code></div>
+    <div class="row r4" id="ind"></div>
+  </div>
+
+  <div class="two">
+    <div>
+      <div class="section-title">Просторни приказ <code>GET /zones/{indicator} · POST /analysis/spatial</code></div>
+      <div class="card maps">
+        <div class="map">
+          <h3><span>Активност ЈП по зонама (1 × 1 km)</span></h3>
+          <div class="ind-sub" id="m1sub"></div>
+          <div class="mapbox"><svg id="m1"></svg><div class="msg" id="m1msg">Учитава се…</div></div>
+          <div class="lg"><span>ниска<span class="grad"></span>висока</span><span class="muted" id="m1range"></span></div>
+        </div>
+        <div class="map">
+          <h3><span>Жаришта кашњења (LISA)</span><button class="linkbtn" id="lisaRerun">↻ поново</button></h3>
+          <div class="ind-sub" id="m2sub"></div>
+          <div class="mapbox"><svg id="m2"></svg><div class="msg" id="m2msg">Учитава се…</div></div>
+          <div class="lg">
+            <span><span class="sw" style="background:#c0392b"></span>High-High</span>
+            <span><span class="sw" style="background:#2e6db4"></span>Low-Low</span>
+            <span><span class="sw" style="background:#f1a7a0"></span>High-Low</span>
+            <span><span class="sw" style="background:#a9c8ec"></span>Low-High</span>
+            <span><span class="sw" style="background:#e4e6e9"></span>није значајно</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="section-title">Аналитички послови <code>POST /analysis/* · GET /jobs/{id}</code></div>
+      <div class="card jobs">
+        <div class="jobs-head">
+          <span id="jobsCity"></span>
+          <label title="Период се завршава где и приказ изнад (уживо: сада)">Период анализе
+            <select id="jobPeriod">
+              <option value="24">24 h</option>
+              <option value="72">3 дана</option>
+              <option value="168" selected>7 дана</option>
+            </select></label>
+        </div>
+        <div id="jobs"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="tip" id="tip"></div>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h2>Повезивање са API-јем</h2>
+    <label for="sBase">Адреса API-ја</label>
+    <input id="sBase" placeholder="https://xxxx.lambda-url.eu-north-1.on.aws" autocomplete="off">
+    <div class="hint">Без <code>/api/v1</code> на крају. Кад се страница отвори са самог API-ја (<code>/app</code>), остави празно.</div>
+    <label for="sKey">API кључ (X-API-Key)</label>
+    <input id="sKey" type="password" autocomplete="off">
+    <div class="hint">Чува се само у овом прегледачу (localStorage).</div>
+    <div class="actions">
+      <span class="msg" id="sMsg"></span>
+      <button type="button" class="btn sec" id="sCancel">Откажи</button>
+      <button type="submit" class="btn" id="sSave">Повежи</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- settings
+const LS = { base: "phd.dashboard.base", key: "phd.dashboard.key" };
+const servedByApi = location.protocol.startsWith("http") && /\/app\/?$/.test(location.pathname);
+const settings = {
+  get base() { return (localStorage.getItem(LS.base) || (servedByApi ? location.origin : "")).replace(/\/+$/, "").replace(/\/api\/v1$/, ""); },
+  get key() { return localStorage.getItem(LS.key) || ""; },
+};
+
+// How long the newest values of an indicator may still change (late data), in minutes; drawn dashed ("привремено").
+// SIRI: a recorded stop call can arrive in a later pass (one pass a minute) and the file listing lags the collector;
+// bikes: the normalizer runs once a minute after the collector writes. Weather values are final when they appear.
+const PROVISIONAL_MIN = { transit_activity: 10, transit_delay: 10, bikes_available: 5, road_temperature: 0 };
+
+const CARDS = [
+  { id: "transit_activity", title: "Активност јавног превоза", unit: "пролазака", perBucket: true, digits: 0 },
+  { id: "transit_delay", title: "Кашњење јавног превоза", unit: "s", digits: 0 },
+  { id: "bikes_available", title: "Доступни бицикли", unit: "бицикала", digits: 0 },
+  { id: "road_temperature", title: "Температура коловоза", unit: "°C", digits: 1 },
+];
+const SOURCE_GROUPS = [
+  { name: "Entur", icon: "ЈП", match: /^entur_/ },
+  { name: "Avinor", icon: "✈", match: /^avinor_/ },
+  { name: "Vegvesen", icon: "⛟", match: /^vegvesen_/ },
+  { name: "Oslo Bysykkel", icon: "⚲", match: /^bysykkel_/ },
+];
+const SOURCE_LABEL = {
+  entur_siri_journeys: "SIRI ET (сва превозника)", entur_vehicle_positions: "GTFS-RT позиције возила",
+  avinor_osl: "летови OSL", avinor_bgo: "летови BGO",
+  vegvesen_weather: "путне метео станице", vegvesen_travel_times: "време путовања", vegvesen_situations: "саобраћајне ситуације",
+  bysykkel_station_status: "стање станица",
+};
+const BUCKET_LABEL = { minute: "мин", "15min": "15 мин", hour: "h" };
+const BUCKET_NAME = { minute: "1 минут", "15min": "15 минута", hour: "1 сат" };
+const BUCKET_S = { minute: 60, "15min": 900, hour: 3600 };
+const HEALTH_EVERY_S = 300;   // source health lists S3 (SIRI: reads the data), so not on every refresh
+const LISA_EVERY_S = 900;     // the LISA job is re-run at most every 15 min on auto refresh
+
+// ---------------------------------------------------------------- helpers
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const TZ = "Europe/Oslo";
+const fmtTime = new Intl.DateTimeFormat("sr-RS", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+const fmtDayTime = new Intl.DateTimeFormat("sr-RS", { timeZone: TZ, day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtFull = new Intl.DateTimeFormat("sr-RS", { timeZone: TZ, day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const num = (v, d = 0) => v == null || !isFinite(v) ? "—" : new Intl.NumberFormat("sr-RS", { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+const pval = p => p == null ? "—" : p < 0.001 ? "< 0,001" : num(p, 3);
+function ago(s) {
+  if (s == null) return "нема фајла";
+  s = Math.max(0, s);  // the collector clock may be a little ahead
+  if (s < 90) return `пре ${Math.round(s)} s`;
+  if (s < 5400) return `пре ${Math.round(s / 60)} min`;
+  if (s < 172800) return `пре ${num(s / 3600, 1)} h`;
+  return `пре ${Math.round(s / 86400)} дана`;
+}
+function dur(s) { return s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${num(s / 3600, 1)} h`; }
+
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+async function api(path, opts = {}) {
+  const base = settings.base;
+  if (!base) throw new ApiError(0, "Адреса API-ја није подешена");
+  const headers = { "X-API-Key": settings.key, ...(opts.body ? { "Content-Type": "application/json" } : {}) };
+  let r;
+  try {
+    r = await fetch(base + "/api/v1" + path, { method: opts.method || "GET", headers, body: opts.body ? JSON.stringify(opts.body) : undefined, signal: opts.signal });
+  } catch (e) {
+    if (e.name === "AbortError") throw e;
+    throw new ApiError(0, "API није доступан (мрежа или CORS)");
+  }
+  let data = null;
+  try { data = await r.json(); } catch { /* not JSON */ }
+  if (!r.ok) {
+    const d = data && data.detail;
+    const msg = typeof d === "string" ? d : Array.isArray(d) ? d.map(x => x.msg).join("; ") : `HTTP ${r.status}`;
+    if (r.status === 401) onUnauthorized();
+    throw new ApiError(r.status, msg);
+  }
+  return data;
+}
+
+function showBanner(msg) { const b = $("banner"); b.textContent = msg || ""; b.style.display = msg ? "block" : "none"; }
+
+// ---------------------------------------------------------------- state
+const state = { city: "oslo", hours: 24, bucket: "minute", refresh: 60, cities: {}, indicators: {},
+                mode: "live", day: null, hour: 0, avail: null, sources: {}, fromHash: false,
+                zones: null, lastHealth: 0, lastLisa: 0, lisaKey: "", gen: 0, timer: null, nextAt: 0 };
+
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("city")) state.city = h.get("city");
+  if (["1", "6", "24"].includes(h.get("h"))) state.hours = +h.get("h");
+  if (BUCKET_S[h.get("bucket")]) state.bucket = h.get("bucket");
+  if (["0", "30", "60", "300"].includes(h.get("refresh"))) state.refresh = +h.get("refresh");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(h.get("day") || "")) {
+    state.mode = "range"; state.day = h.get("day");
+    const f = parseInt(h.get("from"), 10); state.hour = f >= 0 && f <= 23 ? f : 0;
+  }
+  state.fromHash = h.has("h") || h.has("day");
+}
+function writeHash() {
+  const q = { city: state.city, h: state.hours, bucket: state.bucket, refresh: state.refresh };
+  if (state.mode === "range") Object.assign(q, { day: state.day, from: state.hour });
+  history.replaceState(null, "", "#" + new URLSearchParams(q));
+}
+const iso = d => d.toISOString().replace(/\.\d{3}Z$/, "Z");
+
+// Oslo local time <-> UTC (the date folders and the chosen days are local; the API takes UTC)
+const fmtDayKey = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+const fmtParts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+                                                     hour: "numeric", minute: "numeric" });
+const fmtDayLabel = new Intl.DateTimeFormat("sr-RS", { timeZone: "UTC", weekday: "short", day: "numeric", month: "numeric", year: "numeric" });
+const osloDay = t => fmtDayKey.format(new Date(t));
+const osloHour = t => +fmtParts.formatToParts(new Date(t)).find(x => x.type === "hour").value % 24;
+function osloOffsetMs(t) {
+  const p = Object.fromEntries(fmtParts.formatToParts(new Date(t)).map(x => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(t / 60000) * 60000;
+}
+function osloToUtc(day, hour) {
+  const [y, m, d] = day.split("-").map(Number), guess = Date.UTC(y, m - 1, d, hour);
+  return guess - osloOffsetMs(guess - osloOffsetMs(guess));
+}
+const dayUtc = day => { const [y, m, d] = day.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+const dayLabel = day => fmtDayLabel.format(new Date(dayUtc(day)));
+
+// the period shown: the last hours (live) or the chosen interval, which never reaches past now
+function currentRange() {
+  const now = Math.floor(Date.now() / 60000) * 60000;
+  if (state.mode !== "range" || !state.day) return { start: new Date(now - state.hours * 3600e3), end: new Date(now) };
+  const s = osloToUtc(state.day, state.hour), e = Math.min(s + state.hours * 3600e3, now);
+  return { start: new Date(Math.min(s, e - 60000)), end: new Date(e) };
+}
+const isLive = () => currentRange().end.getTime() >= Math.floor(Date.now() / 60000) * 60000 - 120000;
+const CITY_SR = { oslo: "Осло", bergen: "Берген", trondheim: "Тронхејм", stavanger: "Ставангер", kristiansand: "Кристијансанд", tromso: "Тромсе" };
+const cityName = c => CITY_SR[c] || (state.cities[c] && state.cities[c].name) || c;
+
+// ---------------------------------------------------------------- tooltip
+const tip = $("tip");
+function showTip(ev, html) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, x = ev.clientX + 14 + w > innerWidth ? ev.clientX - w - 14 : ev.clientX + 14;
+  tip.style.left = x + "px"; tip.style.top = (ev.clientY + 14) + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+
+// ---------------------------------------------------------------- sources
+function buildSourceCards(sources) {
+  $("sources").innerHTML = SOURCE_GROUPS.map((g, i) => {
+    const ids = sources.filter(s => g.match.test(s.id)).map(s => s.id);
+    g.ids = ids;
+    return `<div class="card"><div class="src-head"><span class="ic">${g.icon}</span><span class="name">${g.name}</span>
+      <span class="pill wait" id="srcPill${i}">…</span></div>
+      <div class="src-list">${ids.map(id => `<div class="src-item" id="src_${id}"><span class="st">•</span>
+        <span>${esc(SOURCE_LABEL[id] || id)}</span><span class="meta">…</span></div>`).join("")}</div></div>`;
+  }).join("");
+}
+
+async function refreshHealth() {
+  const { start, end } = currentRange();
+  state.lastHealth = Date.now();
+  await Promise.all(SOURCE_GROUPS.map(async (g, gi) => {
+    const results = await Promise.all((g.ids || []).map(async id => {
+      const el = $("src_" + id);
+      try {
+        const h = await api(`/sources/${id}/health?start=${iso(start)}&end=${iso(end)}`);
+        if (state.mode === "range") return showRangeHealth(el, id, h, (end - start) / 1000);
+        const ok = h.now.status === "OK";
+        const cov = h.coverage == null ? "—" : num(100 * h.coverage, 1) + " %";
+        el.querySelector(".st").className = "st " + (ok ? "ok" : "bad");
+        el.querySelector(".st").textContent = ok ? "●" : "▲";
+        el.querySelector(".meta").textContent = `${ago(h.now.age_s)} · ${cov}`;
+        el.title = `Последњи фајл: ${h.now.newest_file ? fmtFull.format(new Date(h.now.newest_file)) : "—"} (граница ${h.now.limit_s} s)\n`
+          + `Фајлова: ${h.files} од очекиваних ${h.expected_files}; покривеност ${cov}\n`
+          + `Прекида: ${h.gaps}${h.gaps ? `, најдужи ${dur(h.longest_gap_s)}, укупно ${dur(h.gap_total_s)}` : ""}`;
+        return ok ? "ok" : "bad";
+      } catch (e) {
+        el.querySelector(".st").className = "st bad"; el.querySelector(".st").textContent = "×";
+        el.querySelector(".meta").textContent = "грешка"; el.title = e.message;
+        return "err";
+      }
+    }));
+    const pill = $("srcPill" + gi);
+    if (state.mode === "range") {
+      const ok = results.filter(r => r === "ok").length, none = results.filter(r => r === "bad" || r === "err").length;
+      pill.className = "pill " + (!results.length ? "wait" : ok === results.length ? "ok" : none === results.length ? "bad" : "warn");
+      pill.textContent = !results.length ? "—" : ok === results.length ? "потпуно" : none === results.length ? "нема података" : "делимично";
+      return;
+    }
+    const bad = results.filter(r => r !== "ok").length;
+    pill.className = "pill " + (bad ? "bad" : "ok");
+    pill.textContent = !results.length ? "—" : bad ? (bad === results.length ? "не ради" : `застарело ${bad}/${results.length}`) : "ради";
+  }));
+}
+
+// The health coverage counts only between the first and the last file of the period; for a chosen interval what
+// matters is how much of the whole interval has files (a collector may have started or stopped inside it).
+function showRangeHealth(el, id, h, spanS) {
+  const cad = (state.sources[id] && state.sources[id].cadence_s) || 60;
+  const cov = Math.min(1, h.files * cad / spanS);
+  const kind = cov >= 0.95 ? "ok" : cov > 0 ? "warn" : "bad";
+  el.querySelector(".st").className = "st " + kind;
+  el.querySelector(".st").textContent = { ok: "●", warn: "◐", bad: "▲" }[kind];
+  el.querySelector(".meta").textContent = h.files ? `${num(100 * cov, 1)} % · прекида ${h.gaps}` : "нема фајлова";
+  el.title = `Фајлова у интервалу: ${h.files}, очекивано око ${num(spanS / cad)} (један на ${cad} s)`
+    + (id === "avinor_bgo" ? " — прикупљач прескаче мирне циклусе, па је ово мање од 100 % и кад ради" : "") + "\n"
+    + `Прекида: ${h.gaps}${h.gaps ? `, најдужи ${dur(h.longest_gap_s)}, укупно ${dur(h.gap_total_s)}` : ""}\n`
+    + `Сада: ${h.now.status === "OK" ? "ради" : "не ради"} (последњи фајл ${ago(h.now.age_s)})`;
+  return kind === "ok" ? "ok" : kind === "warn" ? "part" : "bad";
+}
+
+// ---------------------------------------------------------------- indicator cards
+function buildIndicatorCards() {
+  $("ind").innerHTML = CARDS.map(c => `<div class="card ind" id="card_${c.id}">
+    <div class="ind-head"><h3>${c.title}</h3><span class="ind-now" id="now_${c.id}"></span></div>
+    <div class="ind-sub" id="sub_${c.id}"></div>
+    <div class="chart" id="chart_${c.id}"><svg></svg><div class="msg">Учитава се…</div></div>
+    <div class="legend" id="lg_${c.id}"></div></div>`).join("");
+}
+
+function unitOf(c) { return c.perBucket ? `${c.unit} / ${BUCKET_LABEL[state.bucket]}` : c.unit; }
+
+async function refreshIndicator(c, gen) {
+  const box = $("chart_" + c.id), msg = box.querySelector(".msg"), svg = box.querySelector("svg");
+  const meta = state.indicators[c.id];
+  if (meta && !meta.cities.includes(state.city)) {
+    svg.innerHTML = ""; msg.style.display = "flex"; $("now_" + c.id).innerHTML = ""; $("lg_" + c.id).innerHTML = "";
+    msg.textContent = `Нема за ${cityName(state.city)}: постоји само за ${meta.cities.map(cityName).join(", ")}.`;
+    $("sub_" + c.id).textContent = "";
+    return;
+  }
+  const { start, end } = currentRange();
+  let data;
+  try {
+    data = await api(`/indicators/${c.id}?city=${state.city}&start=${iso(start)}&end=${iso(end)}&bucket=${state.bucket}`);
+  } catch (e) {
+    if (gen !== state.gen) return;
+    svg.innerHTML = ""; msg.style.display = "flex"; msg.textContent = "Грешка: " + e.message;
+    return;
+  }
+  if (gen !== state.gen) return;
+  drawSeries(c, data, start, end);
+}
+
+function drawSeries(c, data, start, end) {
+  const box = $("chart_" + c.id), msg = box.querySelector(".msg"), svg = box.querySelector("svg");
+  const sec = BUCKET_S[state.bucket];
+  const cutoff = Date.now() - (PROVISIONAL_MIN[c.id] || 0) * 60e3;
+  const pts = data.values.filter(p => p.value != null).map(p => ({ t: Date.parse(p.ts), v: p.value, n: p.n }))
+    .map(p => ({ ...p, prov: p.t + sec * 1000 > cutoff }));
+  $("lg_" + c.id).innerHTML = `<span><span class="ln"></span>коначно</span>`
+    + (PROVISIONAL_MIN[c.id] > 0 && isLive() ? `<span title="Последњих ${PROVISIONAL_MIN[c.id]} min: подаци још пристижу и вредност може да се промени"><span class="ln d"></span>привремено (${PROVISIONAL_MIN[c.id]} min)</span>` : "");
+  if (!pts.length) {
+    svg.innerHTML = ""; msg.style.display = "flex"; msg.textContent = "Нема података у овом периоду.";
+    $("now_" + c.id).innerHTML = ""; return;
+  }
+  msg.style.display = "none";
+  const lastFinal = [...pts].reverse().find(p => !p.prov) || pts[pts.length - 1];
+  $("now_" + c.id).innerHTML = `${num(lastFinal.v, c.digits)}<small>${esc(unitOf(c))}</small>`;
+  $("now_" + c.id).title = `Последња ${lastFinal.prov ? "" : "коначна "}вредност, ${fmtTime.format(new Date(lastFinal.t))}`;
+  const vs = pts.map(p => p.v);
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  $("sub_" + c.id).textContent = `${unitOf(c)} · опсег ${num(lo, c.digits)} – ${num(hi, c.digits)}`;
+
+  const W = box.clientWidth, H = box.clientHeight, padB = 16, padT = 4;
+  const t0 = start.getTime(), t1 = end.getTime();
+  const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1;
+  const y0 = lo - pad, y1 = hi + pad;
+  const X = t => (t - t0) / (t1 - t0) * W, Y = v => padT + (1 - (v - y0) / (y1 - y0)) * (H - padT - padB);
+  // a gap longer than 3 times the usual spacing (at least the bucket; weather comes every 10 min) breaks the line
+  const steps = pts.slice(1).map((p, i) => p.t - pts[i].t).sort((a, b) => a - b);
+  const step = Math.max(sec * 1000, steps.length ? steps[steps.length >> 1] : 0);
+  const segs = []; let cur = null;
+  pts.forEach((p, i) => {
+    const gap = i && p.t - pts[i - 1].t > 3 * step;
+    const kind = p.prov ? "p" : "f";
+    if (!cur || gap || cur.kind !== kind) {
+      const prev = !gap && cur ? cur.pts[cur.pts.length - 1] : null;
+      cur = { kind, pts: prev ? [prev] : [] }; segs.push(cur);
+    }
+    cur.pts.push(p);
+  });
+  const path = a => a.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.v).toFixed(1)).join(" ");
+  const ticks = [t0, (t0 + t1) / 2, t1];
+  const f = state.hours > 12 ? fmtDayTime : fmtTime;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `<line x1="0" y1="${H - padB}" x2="${W}" y2="${H - padB}" stroke="#e6e8eb"/>`
+    + ticks.map((t, i) => `<text class="axis" x="${X(t)}" y="${H - 3}" text-anchor="${["start", "middle", "end"][i]}">${f.format(new Date(t))}</text>`).join("")
+    + segs.map(s => s.pts.length > 1
+        ? `<path d="${path(s.pts)}" fill="none" stroke="#2f6f8f" stroke-width="2" stroke-linejoin="round" ${s.kind === "p" ? 'stroke-dasharray="4 3"' : ""}/>`
+        : `<circle cx="${X(s.pts[0].t)}" cy="${Y(s.pts[0].v)}" r="2" fill="#2f6f8f"/>`).join("")
+    + `<line class="xh" y1="${padT}" y2="${H - padB}" stroke="#9aa5af" stroke-width="1" style="display:none"/>`
+    + `<circle class="xd" r="4" fill="#2f6f8f" stroke="#fff" stroke-width="2" style="display:none"/>`
+    + `<rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`;
+  const xh = svg.querySelector(".xh"), xd = svg.querySelector(".xd"), hit = svg.querySelector("rect:last-child");
+  hit.onmousemove = ev => {
+    const r = svg.getBoundingClientRect(), t = t0 + (ev.clientX - r.left) / r.width * (t1 - t0);
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    const x = X(best.t);
+    xh.setAttribute("x1", x); xh.setAttribute("x2", x); xh.style.display = "";
+    xd.setAttribute("cx", x); xd.setAttribute("cy", Y(best.v)); xd.style.display = "";
+    showTip(ev, `<b>${num(best.v, c.digits)}</b> ${esc(unitOf(c))}${best.prov ? " · привремено" : ""}<br>`
+      + `<span class="t">${fmtDayTime.format(new Date(best.t))} · n = ${num(best.n)}</span>`);
+  };
+  hit.onmouseleave = () => { xh.style.display = "none"; xd.style.display = "none"; hideTip(); };
+}
+
+// ---------------------------------------------------------------- zone maps
+function projector(features, svg) {
+  const box = svg.parentNode, W = box.clientWidth, H = box.clientHeight;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, lat = 0, n = 0;
+  features.forEach(f => f.geometry.coordinates[0].forEach(([x, y]) => {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); lat += y; n++;
+  }));
+  const k = Math.cos((lat / n) * Math.PI / 180);       // equirectangular, true scale at the city's latitude
+  const sx = (maxX - minX) * k, sy = maxY - minY, s = Math.min((W - 8) / sx, (H - 8) / sy);
+  const ox = (W - sx * s) / 2, oy = (H - sy * s) / 2;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  return ([x, y]) => [ox + (x - minX) * k * s, oy + (maxY - y) * s];
+}
+function cellPath(f, P) { return f.geometry.coordinates[0].map((c, i) => (i ? "L" : "M") + P(c).map(v => v.toFixed(1)).join(" ")).join(" ") + "Z"; }
+const mix = t => { const a = [232, 240, 244], b = [47, 111, 143]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`; };
+
+function drawCells(svg, features, fill, tipHtml) {
+  const P = projector(features, svg);
+  svg.innerHTML = features.map((f, i) => `<path class="cell" data-i="${i}" d="${cellPath(f, P)}" fill="${fill(f)}" stroke="#fff" stroke-width="1.5"/>`).join("");
+  svg.onmousemove = ev => {
+    const i = ev.target.dataset && ev.target.dataset.i;
+    if (i == null) return hideTip();
+    showTip(ev, tipHtml(features[+i]));
+  };
+  svg.onmouseleave = hideTip;
+}
+
+async function refreshZones(gen) {
+  const svg = $("m1"), msg = $("m1msg");
+  const { start, end } = currentRange();
+  let fc;
+  try {
+    fc = await api(`/zones/transit_activity?city=${state.city}&start=${iso(start)}&end=${iso(end)}`);
+  } catch (e) {
+    if (gen !== state.gen) return;
+    msg.style.display = "flex"; msg.textContent = "Грешка: " + e.message; svg.innerHTML = ""; return;
+  }
+  if (gen !== state.gen) return;
+  state.zones = fc;
+  const feats = fc.features;
+  if (!feats.length) { msg.style.display = "flex"; msg.textContent = "Нема зона за овај град."; svg.innerHTML = ""; return; }
+  msg.style.display = "none";
+  const max = Math.max(...feats.map(f => f.properties.value || 0));
+  const hours = (end - start) / 3600e3;
+  $("m1sub").textContent = `${feats.length} зона са ≥ 15 стајалишта · пролазака у периоду`;
+  $("m1range").textContent = `0 – ${num(max)} пролазака (лог. скала)`;
+  drawCells(svg, feats, f => mix(max > 0 ? Math.log1p(f.properties.value || 0) / Math.log1p(max) : 0),
+    f => `<b>${num(f.properties.value)}</b> пролазака (${num((f.properties.value || 0) / hours / 60, 1)} / мин)<br>`
+      + `<span class="t">зона ${esc(f.id)} · ${f.properties.n_units} стајалишта</span>`);
+  if (state.lisaResult && state.lisaResult.key === state.lisaKey) drawLisa(state.lisaResult.data);
+}
+
+// LISA of the delay per zone, as an analysis job for the selected city and period
+const LISA_COLOR = { HH: "#c0392b", LL: "#2e6db4", HL: "#f1a7a0", LH: "#a9c8ec", ns: "#e4e6e9" };
+// notes the spatial analysis returns for a city it could not compute
+const NOTE_SR = { "fewer than 8 zones with a value": "Мање од 8 зона са вредношћу у периоду: премало података за Moran's I.",
+                  "Moran's I needs at least 3 zones with different values": "Moran's I тражи бар 3 зоне са различитим вредностима." };
+const note = n => NOTE_SR[n] || n || "";
+const LISA_NAME = { HH: "High-High", LL: "Low-Low", HL: "High-Low", LH: "Low-High", ns: "није значајно" };
+
+async function runLisa(force) {
+  const { start, end } = currentRange();
+  const key = state.mode === "range" ? `${state.city}|${state.day}|${state.hour}|${state.hours}` : `${state.city}|live|${state.hours}`;
+  if (!force && key === state.lisaKey && Date.now() - state.lastLisa < LISA_EVERY_S * 1000) return;
+  state.lisaKey = key; state.lastLisa = Date.now();
+  const msg = $("m2msg"), btn = $("lisaRerun");
+  btn.disabled = true;
+  if (!(state.lisaResult && state.lisaResult.key === key)) { $("m2").innerHTML = ""; msg.style.display = "flex"; }
+  msg.innerHTML = `<span><span class="spin"></span>Рачуна се Moran's I (999 пермутација)…</span>`;
+  $("m2sub").textContent = "";
+  try {
+    const job = await runJob("/analysis/spatial", { indicator: "transit_delay", cities: [state.city], start: iso(start), end: iso(end), permutations: 999, alpha: 0.05 },
+      j => { if (key === state.lisaKey && !(state.lisaResult && state.lisaResult.key === key)) msg.innerHTML = `<span><span class="spin"></span>Посао ${j.status === "running" ? "ради" : "чека"}…</span>`; });
+    if (key !== state.lisaKey) return;
+    if (job.status !== "done") throw new Error(job.error || "посао није успео");
+    state.lisaResult = { key, data: job.result.cities[0] };
+    drawLisa(state.lisaResult.data);
+  } catch (e) {
+    if (key !== state.lisaKey) return;
+    $("m2").innerHTML = ""; msg.style.display = "flex"; msg.textContent = "Грешка: " + e.message;
+  } finally {
+    if (key === state.lisaKey) btn.disabled = false;
+  }
+}
+
+function drawLisa(r) {
+  const svg = $("m2"), msg = $("m2msg");
+  if (!state.zones) return;
+  if (!r.local) {
+    svg.innerHTML = ""; msg.style.display = "flex"; msg.textContent = note(r.note) || "Нема резултата."; $("m2sub").textContent = ""; return;
+  }
+  msg.style.display = "none";
+  const byId = Object.fromEntries(r.local.map(l => [l.zone_id, l]));
+  const c = r.clusters;
+  $("m2sub").textContent = `Moran's I = ${num(r.I, 3)}, p = ${pval(r.p_sim)} · ${r.n_zones} зона · HH ${c.HH}, LL ${c.LL}, HL ${c.HL}, LH ${c.LH}`;
+  drawCells(svg, state.zones.features, f => byId[f.id] ? LISA_COLOR[byId[f.id].cluster] : "#f4f5f7",
+    f => { const l = byId[f.id]; return l
+      ? `<b>${LISA_NAME[l.cluster]}</b> · кашњење ${num(l.value, 0)} s<br><span class="t">локални I ${num(l.local_I, 2)}, p = ${pval(l.p_sim)} · ${esc(f.id)}</span>`
+      : `без кашњења у периоду<br><span class="t">${esc(f.id)}</span>`; });
+}
+
+// ---------------------------------------------------------------- jobs
+async function runJob(path, body, onState) {
+  let job = await api(path, { method: "POST", body });
+  const t0 = Date.now();
+  while (job.status === "queued" || job.status === "running") {
+    if (onState) onState(job);
+    if (Date.now() - t0 > 16 * 60e3) throw new Error("посао траје дуже од 16 min");
+    await new Promise(r => setTimeout(r, 2000));
+    job = await api(`/jobs/${job.id}`);
+  }
+  return job;
+}
+
+const JOBS = [
+  { id: "peak", title: "Однос шпиц / ван шпица",
+    desc: () => `активност ЈП по минуту · ${cityName(state.city)} · шпиц пон–пет 07–10 и 15–18`,
+    run: (s, e, on) => runJob("/analysis/peak-ratio", { indicator: "transit_activity", city: state.city, bucket: "minute", start: s, end: e }, on),
+    show: r => r.ratio == null
+      ? `<span class="muted">У периоду нема радног дана у шпицу или ван њега (n шпиц ${r.n_peak}, ван ${r.n_offpeak}).</span>`
+      : `<div class="kv"><span>однос <b>${num(r.ratio, 2)}</b></span><span>шпиц ${num(r.mean_peak, 1)} / мин</span>`
+        + `<span>ван шпица ${num(r.mean_offpeak, 1)} / мин</span></div>`
+        + `<div class="muted small">минута: шпиц ${num(r.n_peak)}, ван шпица ${num(r.n_offpeak)} · ${esc(cityName(r.city))}</div>` },
+  { id: "corr", title: "Корелација са температуром",
+    desc: () => `кашњење и активност ЈП према температури ваздуха · ${cityName(state.city)} · 15 мин`,
+    run: (s, e, on) => runJob("/analysis/correlation", { series: [{ indicator: "transit_delay", city: state.city }, { indicator: "transit_activity", city: state.city },
+      { indicator: "air_temperature", city: state.city }], bucket: "15min", lag_buckets: 0, start: s, end: e }, on),
+    show: r => {
+      const nm = { transit_delay: "кашњење", transit_activity: "активност", air_temperature: "темп. ваздуха" };
+      const lab = x => nm[x.split("@")[0]] || x;
+      return `<table class="res"><tr><th>пар</th><th class="num">r</th><th class="num">95 % ИП</th><th class="num">n</th><th class="num">p</th></tr>`
+        + r.pairs.map(p => `<tr><td>${lab(p.a)} × ${lab(p.b)}</td><td class="num"><b>${num(p.r, 2)}</b></td>`
+          + `<td class="num">${p.ci95 ? num(p.ci95[0], 2) + " – " + num(p.ci95[1], 2) : "—"}</td><td class="num">${num(p.n)}</td><td class="num">${pval(p.p)}</td></tr>`).join("")
+        + `</table><div class="muted small" style="margin-top:4px">Pearson r на сировим вредностима; p и интервал претпостављају независне интервале, па су уз аутокорелисане серије сувише оптимистични.</div>`;
+    } },
+  { id: "spatial", title: "Просторна анализа (6 градова)",
+    desc: () => `глобални и локални Moran's I кашњења по зонама 1 km · 999 пермутација`,
+    run: (s, e, on) => runJob("/analysis/spatial", { indicator: "transit_delay", start: s, end: e, permutations: 999, alpha: 0.05 }, on),
+    show: r => `<table class="res"><tr><th>град</th><th class="num">зона</th><th class="num">I</th><th class="num">p</th>`
+        + `<th class="num">HH</th><th class="num">LL</th><th class="num">HL</th><th class="num">LH</th></tr>`
+        + r.cities.map(c => c.I == null
+          ? `<tr><td>${esc(cityName(c.city))}</td><td class="num">${num(c.n_zones)}</td><td colspan="6" class="muted">${esc(note(c.note))}</td></tr>`
+          : `<tr><td>${esc(cityName(c.city))}</td><td class="num">${num(c.n_zones)}</td><td class="num"><b>${num(c.I, 3)}</b></td><td class="num">${pval(c.p_sim)}</td>`
+            + ["HH", "LL", "HL", "LH"].map(k => `<td class="num">${c.clusters[k]}</td>`).join("") + `</tr>`).join("")
+        + `</table>` },
+];
+
+function buildJobs() {
+  $("jobs").innerHTML = JOBS.map(j => `<div class="job"><div class="job-row"><div><div>${j.title}</div><div class="desc" id="jd_${j.id}"></div></div>
+    <button class="btn" id="jb_${j.id}">Покрени</button></div><div class="job-out" id="jo_${j.id}"></div></div>`).join("");
+  JOBS.forEach(j => { $("jb_" + j.id).onclick = () => startJob(j); });
+  updateJobDescriptions();
+}
+function updateJobDescriptions() {
+  JOBS.forEach(j => { $("jd_" + j.id).textContent = j.desc(); });
+  $("jobsCity").textContent = `Град: ${cityName(state.city)} · до ${fmtDayTime.format(currentRange().end)}`;
+}
+
+async function startJob(j) {
+  const btn = $("jb_" + j.id), out = $("jo_" + j.id);
+  const hours = +$("jobPeriod").value;
+  const end = currentRange().end, start = new Date(end - hours * 3600e3);
+  const period = `${fmtDayTime.format(start)} – ${fmtDayTime.format(end)}`;
+  btn.disabled = true; out.style.display = "block";
+  out.innerHTML = `<div class="state"><span class="spin"></span>Шаље се… · ${period}</div>`;
+  try {
+    const job = await j.run(iso(start), iso(end), jb => {
+      out.querySelector(".state").innerHTML = `<span class="spin"></span>${jb.status === "running" ? "Ради" : "У реду чекања"} · посао ${jb.id.slice(0, 8)} · ${period}`;
+    });
+    if (job.status === "done") {
+      const took = job.started_at && job.finished_at ? ` · трајало ${dur((Date.parse(job.finished_at) - Date.parse(job.started_at)) / 1000)}` : "";
+      out.innerHTML = `<div class="state">Готово · ${period}${took} · посао ${job.id.slice(0, 8)}</div>${j.show(job.result)}`;
+    } else {
+      out.innerHTML = `<div class="state err">Неуспело · ${period}</div><div class="err">${esc(job.error || "непозната грешка")}</div>`;
+    }
+  } catch (e) {
+    out.innerHTML = `<div class="state err">Грешка · ${period}</div><div class="err">${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+// ---------------------------------------------------------------- refresh loop
+async function refreshAll(opts = {}) {
+  if (!settings.base) return;
+  const gen = ++state.gen;
+  clearTimeout(state.timer);
+  showBanner("");
+  const { start, end } = currentRange();
+  $("indSub").textContent = `· ${cityName(state.city)} · ${fmtDayTime.format(start)} – ${fmtDayTime.format(end)} · корак ${BUCKET_NAME[state.bucket]}`;
+  const tasks = CARDS.map(c => refreshIndicator(c, gen));
+  tasks.push(refreshZones(gen));
+  if (opts.health || state.mode !== "range" && Date.now() - state.lastHealth >= Math.max(HEALTH_EVERY_S, state.refresh) * 1000) tasks.push(refreshHealth());
+  runLisa(!!opts.lisa);  // runs in the background; draws when its job is done
+  await Promise.allSettled(tasks);
+  if (gen !== state.gen) return;
+  $("lastRefresh").textContent = fmtFull.format(new Date());
+  schedule();
+}
+function schedule() {
+  clearTimeout(state.timer);
+  if (!isLive()) { state.nextAt = 0; $("nextRefresh").textContent = "изабрани интервал је прошао, па се не освежава"; return; }
+  if (!state.refresh) { state.nextAt = 0; $("nextRefresh").textContent = "аутоматско освежавање искључено"; return; }
+  state.nextAt = Date.now() + state.refresh * 1000;
+  state.timer = setTimeout(() => { if (document.hidden) { state.pending = true; } else refreshAll(); }, state.refresh * 1000);
+}
+setInterval(() => {
+  if (state.nextAt) $("nextRefresh").textContent = `следеће за ${Math.max(0, Math.round((state.nextAt - Date.now()) / 1000))} s`;
+}, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state.pending) { state.pending = false; refreshAll(); } });
+
+// ---------------------------------------------------------------- settings dialog and start
+function onUnauthorized() {
+  showBanner("API кључ није исправан или недостаје. Унеси кључ у ⚙ API.");
+  openSettings("Кључ није прихваћен (401).");
+}
+function openSettings(message) {
+  const d = $("settings");
+  if (d.open) { $("sMsg").textContent = message || ""; return; }
+  $("sBase").value = localStorage.getItem(LS.base) || "";
+  $("sBase").placeholder = servedByApi ? location.origin : "https://xxxx.lambda-url.eu-north-1.on.aws";
+  $("sKey").value = settings.key;
+  $("sMsg").textContent = message || "";
+  d.showModal();
+}
+$("settingsBtn").onclick = () => openSettings();
+$("sCancel").onclick = () => $("settings").close();
+$("settingsForm").onsubmit = async ev => {
+  ev.preventDefault();
+  const base = $("sBase").value.trim().replace(/\/+$/, "").replace(/\/api\/v1$/, "");
+  const key = $("sKey").value.trim();
+  const target = base || (servedByApi ? location.origin : "");
+  if (!target) { $("sMsg").textContent = "Унеси адресу API-ја."; return; }
+  $("sMsg").textContent = ""; $("sSave").disabled = true;
+  try {
+    const r = await fetch(target + "/api/v1/indicators", { headers: { "X-API-Key": key } });
+    if (r.status === 401) { $("sMsg").textContent = "Кључ није прихваћен (401)."; return; }
+    if (!r.ok) { $("sMsg").textContent = `API је вратио HTTP ${r.status}.`; return; }
+    if (base) localStorage.setItem(LS.base, base); else localStorage.removeItem(LS.base);
+    localStorage.setItem(LS.key, key);
+    $("settings").close();
+    await start();
+  } catch {
+    $("sMsg").textContent = "API није доступан на тој адреси (мрежа или CORS).";
+  } finally {
+    $("sSave").disabled = false;
+  }
+};
+
+["city", "bucket", "refresh"].forEach(id => $(id).addEventListener("change", () => {
+  state.city = $("city").value; state.bucket = $("bucket").value; state.refresh = +$("refresh").value;
+  writeHash(); updateJobDescriptions();
+  if (id === "refresh") return schedule();
+  refreshAll();
+}));
+$("period").addEventListener("change", () => {
+  const v = $("period").value;
+  if (v === "range") {
+    state.mode = "range";
+    if (!state.day) {  // start from the window shown so far, or from the last day with data
+      const s = Date.now() - state.hours * 3600e3, d = osloDay(s), days = availDays();
+      if (!days.length || days.some(x => x.date === d)) { state.day = d; state.hour = osloHour(s); }
+      else { state.day = days[days.length - 1].date; state.hour = 0; }
+    }
+  } else {
+    state.mode = "live"; state.hours = +v; showNotice("");
+  }
+  applyRange();
+  if (v === "range") setTimeout(openCalendar, 0);
+});
+$("fromHour").onchange = () => { state.hour = +$("fromHour").value; applyRange(); };
+$("dur").onchange = () => { state.hours = +$("dur").value; applyRange(); };
+
+function showNotice(msg) { const n = $("notice"); n.textContent = msg || ""; n.style.display = msg ? "block" : "none"; }
+function applyRange() {
+  updateArchiveUI(); writeHash(); updateJobDescriptions();
+  refreshAll({ health: true });
+}
+
+// ---------------------------------------------------------------- calendar of the days with data (archive)
+const FOLDER_LABEL = { entur_siri_national: "Entur SIRI (јавни превоз)", oslobysykkel: "Oslo Bysykkel", vegvesen: "Vegvesen (време, саобраћај)",
+                       avinor: "Avinor (летови)" };
+const TRANSIT_FOLDER = "entur_siri_national";
+const availDays = () => (state.avail && state.avail.days) || [];
+const fmtMonth = new Intl.DateTimeFormat("sr-RS", { timeZone: "UTC", month: "long", year: "numeric" });
+const WEEKDAYS = ["пон", "уто", "сре", "чет", "пет", "суб", "нед"];
+const monthOf = day => day.slice(0, 7);
+function shiftMonth(ym, k) { const [y, m] = ym.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + k, 1)); return d.toISOString().slice(0, 7); }
+
+function buildArchive() {
+  $("fromHour").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${String(h).padStart(2, "0")}:00</option>`).join("");
+  const days = availDays();
+  state.byDate = Object.fromEntries(days.map(d => [d.date, d]));
+  $("archInfo").textContent = !state.avail ? "API не даје /availability, па сви дани могу да се изаберу."
+    : days.length ? `Подаци постоје за ${days.length} дана (${days.filter(d => d.folders.includes(TRANSIT_FOLDER)).length} са јавним превозом), `
+                    + `${dayLabel(days[0].date)} – ${dayLabel(days[days.length - 1].date)}`
+    : "Нема података ни за један дан.";
+}
+
+function renderCalendar() {
+  const ym = state.calMonth, days = availDays(), today = osloDay(Date.now());
+  const [y, m] = ym.split("-").map(Number);
+  const first = Date.UTC(y, m - 1, 1), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (new Date(first).getUTCDay() + 6) % 7;
+  const { start, end } = currentRange(), selFrom = osloDay(start.getTime()), selTo = osloDay(end.getTime() - 1);
+  $("calMonth").textContent = fmtMonth.format(new Date(first));
+  const cells = WEEKDAYS.map(w => `<span class="wd">${w}</span>`).concat(Array.from({ length: lead }, () => "<span></span>"));
+  for (let i = 1; i <= n; i++) {
+    const d = `${ym}-${String(i).padStart(2, "0")}`, x = state.byDate[d];
+    const usable = state.avail ? !!x : d <= today;  // without the list every past day can be tried
+    const cls = [x && x.folders.includes(TRANSIT_FOLDER) ? "full" : "", d >= selFrom && d <= selTo && state.mode === "range" ? "sel" : "",
+                 d === today ? "today" : ""].join(" ");
+    cells.push(`<button type="button" data-d="${d}" class="${cls}" ${usable ? "" : "disabled"}>${i}</button>`);
+  }
+  $("calGrid").innerHTML = cells.join("");
+  const lo = days.length ? monthOf(days[0].date) : "0000-00", hi = days.length ? monthOf(days[days.length - 1].date) : monthOf(today);
+  $("calPrev").disabled = ym <= lo; $("calNext").disabled = ym >= hi;
+}
+function openCalendar() { state.calMonth = monthOf(state.day || osloDay(Date.now())); renderCalendar(); $("cal").hidden = false; }
+function closeCalendar() { $("cal").hidden = true; hideTip(); }
+$("calBtn").onclick = () => $("cal").hidden ? openCalendar() : closeCalendar();
+$("calPrev").onclick = () => { state.calMonth = shiftMonth(state.calMonth, -1); renderCalendar(); };
+$("calNext").onclick = () => { state.calMonth = shiftMonth(state.calMonth, 1); renderCalendar(); };
+$("calGrid").onclick = ev => {
+  const d = ev.target.dataset && ev.target.dataset.d;
+  if (!d || ev.target.disabled) return;
+  state.day = d; closeCalendar(); applyRange();
+};
+$("calGrid").onmousemove = ev => {
+  const d = ev.target.dataset && ev.target.dataset.d;
+  if (!d || !state.avail) return hideTip();
+  const x = state.byDate[d];
+  showTip(ev, `<b>${dayLabel(d)}</b><br>` + (x
+    ? Object.keys(state.avail.folders).map(f => `${x.folders.includes(f) ? "●" : "○"} ${esc(FOLDER_LABEL[f] || f)}`).join("<br>")
+    : `<span class="t">нема података</span>`));
+};
+$("calGrid").onmouseleave = hideTip;
+document.addEventListener("click", ev => { if (!$("cal").hidden && !ev.target.closest(".calwrap")) closeCalendar(); });
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeCalendar(); });
+
+function updateArchiveUI() {
+  const on = state.mode === "range";
+  $("archive").classList.toggle("on", on);
+  $("period").value = on ? "range" : String(state.hours);
+  if (!on) return closeCalendar();
+  const x = state.byDate && state.byDate[state.day];
+  $("calLabel").textContent = dayLabel(state.day) + (state.avail && !x ? " · нема података" : "");
+  $("fromHour").value = state.hour; $("dur").value = state.hours;
+  if (!$("cal").hidden) renderCalendar();
+}
+$("lisaRerun").onclick = () => runLisa(true);
+let resizeTimer;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => refreshAll(), 400); });
+
+async function start() {
+  if (!settings.base) { openSettings(); return; }
+  $("apiInfo").textContent = `API: ${settings.base}`;
+  let meta, sources;
+  try {
+    [meta, sources, state.avail] = await Promise.all([api("/indicators"), api("/sources"), api("/availability").catch(() => null)]);
+  } catch (e) {
+    showBanner("Не могу да прочитам API: " + e.message);
+    if (e.status !== 401) openSettings("Не могу да прочитам API: " + e.message);
+    return;
+  }
+  state.cities = meta.cities;
+  state.indicators = Object.fromEntries(meta.indicators.map(i => [i.id, i]));
+  if (!state.cities[state.city]) state.city = "oslo";
+  $("city").innerHTML = Object.entries(meta.cities).map(([k, c]) => `<option value="${k}">${esc(cityName(k))}</option>`).join("");
+  state.sources = Object.fromEntries(sources.map(s => [s.id, s]));
+  // once collection has stopped, the last hours are empty: open the last day with public transport data instead
+  const siriDays = (state.avail && state.avail.folders.entur_siri_national) || [];
+  const lastSiri = siriDays[siriDays.length - 1];
+  if (!state.fromHash && lastSiri && lastSiri < osloDay(Date.now())) {
+    Object.assign(state, { mode: "range", day: lastSiri, hour: 0, hours: 24 });
+    showNotice(`Прикупљање не доноси нове податке: последњи дан са подацима јавног превоза је ${dayLabel(lastSiri)} `
+      + "и он је приказан. Приказ уживо је и даље у избору „Период“.");
+  }
+  $("city").value = state.city; $("bucket").value = state.bucket; $("refresh").value = state.refresh;
+  buildArchive();
+  updateArchiveUI();
+  writeHash();
+  buildSourceCards(sources);
+  buildIndicatorCards();
+  buildJobs();
+  state.lisaKey = ""; state.lisaResult = null;
+  refreshAll({ health: true, lisa: true });
+}
+
+readHash();
+start();
+</script>
+</body>
+</html>

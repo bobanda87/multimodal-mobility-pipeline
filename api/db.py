@@ -45,6 +45,13 @@ def _connection() -> duckdb.DuckDBPyConnection:
         return _con
 
 
+def cursor() -> duckdb.DuckDBPyConnection:
+    """A cursor of its own (its temp tables are private to it), in UTC; close it after use."""
+    cur = _connection().cursor()
+    cur.execute("SET TimeZone = 'UTC'")
+    return cur
+
+
 def query(sql: str, params: list | None = None) -> list[dict]:
     """Run a query on its own cursor and return rows as dicts."""
     cur = _connection().cursor()

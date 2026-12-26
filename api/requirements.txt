@@ -4,3 +4,6 @@ duckdb
 boto3
 python-dotenv
 pytz
+numpy
+pandas
+lightgbm

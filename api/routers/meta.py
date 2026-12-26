@@ -11,11 +11,6 @@ SOURCES = {
 }
 
 
-@router.get("/health")
-def health():
-    return {"status": "ok"}
-
-
 @router.get("/sources")
 def sources():
     return [{"source": name, "description": description} for name, description in SOURCES.items()]
